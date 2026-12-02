@@ -9,6 +9,7 @@ Measured (analyze_reference.py "Colour grade"):
 Presets:
   pulse  - constant teal matte look (Maldives)
   day    - interpolates morning (cool, punchy) -> golden afternoon (warm, airy, softer saturation) over the edit
+  teal-orange - classic travel blockbuster look (teal shadows/water, warm skin/highlights)
   natural- light clean-up only
   none
 A custom look can also be derived from any reference's report.json (grade_from_report).
@@ -33,6 +34,10 @@ def grade_filter(preset, arc=0.0):
         return "eq=contrast=1.04:saturation=1.08"
     if preset == "pulse":
         return _look(lift=0.06, white=0.93, sat=1.2, contrast=1.05, shadows_b=0.07, highs_r=0.02, mids_b=0.03)
+    if preset == "teal-orange":
+        # shadows/cool areas to teal, highlights + skin to orange, but gently so people don't turn orange
+        return (_look(lift=0.04, white=0.95, sat=1.15, contrast=1.07, shadows_b=0.10, highs_r=0.07, mids_b=0.0)
+                + ",colorbalance=gs=0.04:rm=0.03:gm=0.0")
     if preset == "day":
         a = max(0.0, min(1.0, arc))
         return _look(lift=0.05 + 0.03 * a, white=0.94 + 0.05 * a, sat=1.25 - 0.3 * a, contrast=1.06 - 0.05 * a,

@@ -81,9 +81,19 @@ def frame_metrics(bgr):
         if faces:
             face_area = float(max(w * h for (_, _, w, h) in det) / (f480.shape[0] * f480.shape[1]))
     quality = 0.38 * sharp + 0.27 * expo + 0.18 * colorful + 0.17 * contrast
+    # horizon tilt: dominant long near-horizontal line angle (degrees); None if no clear line
+    tilt = None
+    edges = cv2.Canny(gray, 60, 160)
+    lines = cv2.HoughLinesP(edges, 1, np.pi / 360, threshold=80, minLineLength=gray.shape[1] // 2, maxLineGap=6)
+    if lines is not None:
+        angs = [math.degrees(math.atan2(y2 - y1, x2 - x1)) for x1, y1, x2, y2 in lines[:, 0]]
+        angs = [a for a in angs if abs(a) < 20]
+        if len(angs) >= 3 and np.std(angs) < 1.5:  # several long lines that agree = a real horizon
+            tilt = float(np.median(angs))
+    hue = float(np.median(H[S > 60])) if (S > 60).any() else -1.0
     dh = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
     dhash = int("".join("1" if x else "0" for x in (dh[:, 1:] > dh[:, :-1]).flatten()), 2)
-    return {"sharp": sharp, "expo": expo, "contrast": contrast, "colorful": colorful, "water": water,
+    return {"tilt": tilt, "hue": hue, "sharp": sharp, "expo": expo, "contrast": contrast, "colorful": colorful, "water": water,
             "green": green, "golden": golden, "skin": skin, "white": white, "rb": rb, "faces": faces, "face_area": face_area,
             "quality": quality, "dhash": dhash, "gray": cv2.GaussianBlur(gray, (5, 5), 0)}
 
@@ -123,7 +133,7 @@ def analyse(path):
         if img is None:
             return None
         m = frame_metrics(img)
-        ms, times, motion, cam, dur = [m], [0.0], [0.0], [0.0], 0.0
+        ms, times, motion, cam, dur, dirs, fps = [m], [0.0], [0.0], [0.0], 0.0, [], 0
         thumb = img
     else:
         fps, dur, frames = read_video(path)
@@ -131,7 +141,7 @@ def analyse(path):
             return None
         ms = [frame_metrics(f) for _, f in frames]
         times = [t for t, _ in frames]
-        motion, cam = [0.0], [0.0]
+        motion, cam, dirs = [0.0], [0.0], []
         for a, b in zip(ms, ms[1:]):
             ga, gb = a["gray"].astype(np.float32), b["gray"].astype(np.float32)
             (dx, dy), _ = cv2.phaseCorrelate(ga, gb)
@@ -141,6 +151,7 @@ def analyse(path):
             res = np.abs(al[m:-m, m:-m] - gb[m:-m, m:-m]).mean() / 255 if ga.shape[0] > 2 * m + 4 else 0
             motion.append(float(res))
             cam.append(float(math.hypot(dx, dy) / ga.shape[1]))
+            dirs.append((dx, dy))
         if len(motion) > 1:
             motion[0], cam[0] = motion[1], cam[1]
     q = np.array([m["quality"] for m in ms])
@@ -166,6 +177,12 @@ def analyse(path):
         "energy": round(float(energy_frame.mean()), 3), "peak_energy": round(float(energy_frame.max()), 3),
         "peak_motion": round(float(mo.max() / ENERGY_NORM), 3) if len(mo) else 0.0,  # unclipped, for ranking
         "camera": round(float(camf.mean()), 3),
+        "fps": round(float(fps or 0), 2),
+        "move_dir": move_dir(dirs),
+        "tilt": round(float(np.median([m["tilt"] for m in seg if m["tilt"] is not None])), 1)
+                if any(m["tilt"] is not None for m in seg) else None,
+        "hue": round(float(np.median([m["hue"] for m in seg])), 1),
+        "nat_loud": nat_loudness(path) if not is_img else 0.0,
         "shake": round(float(np.std(np.diff(cam))) / 0.01, 3) if len(cam) > 3 else 0.0,
         "water": round(avg("water"), 3), "green": round(avg("green"), 3), "golden": round(avg("golden"), 3), "skin": round(avg("skin"), 3),
         "white": round(avg("white"), 3),
@@ -177,6 +194,40 @@ def analyse(path):
     rec["tags"] = tags_for(rec)
     rec["_thumb"] = thumb if is_img else frames[min(len(frames) - 1, best_i + win // 2)][1]
     return rec
+
+
+def move_dir(dirs):
+    """Dominant camera/scene travel direction: left/right/up/down/static (for match-on-action ordering).
+    phaseCorrelate's shift is the image content moving; the label is the direction the CONTENT moves."""
+    if not dirs:
+        return "static"
+    dx = float(np.mean([d[0] for d in dirs]))
+    dy = float(np.mean([d[1] for d in dirs]))
+    if math.hypot(dx, dy) < 0.6:
+        return "static"
+    if abs(dx) >= abs(dy):
+        return "right" if dx > 0 else "left"
+    return "down" if dy > 0 else "up"
+
+
+def nat_loudness(path):
+    """Loudness of real sound EVENTS in the clip (laughter, splash, cheers), in dB of crest above the mean.
+    Steady noise (wind, engine) or already-mixed music has a small crest; events stand out. -99 = no audio."""
+    import subprocess
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", path, "-vn", "-af", "volumedetect", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    mean = mx = None
+    for line in r.stderr.splitlines():
+        try:
+            if "mean_volume" in line:
+                mean = float(line.split(":")[1].split()[0])
+            if "max_volume" in line:
+                mx = float(line.split(":")[1].split()[0])
+        except ValueError:
+            pass
+    if mean is None or mx is None or mean < -60:
+        return -99.0
+    return round(mx - mean, 1)
 
 
 def capture_time(path):
@@ -204,6 +255,13 @@ def capture_time(path):
 
 def tags_for(r):
     t = set()
+    if r.get("fps", 0) >= 47:
+        t.add("slowmo")  # 50/60/120 fps: speed-ramp and slow-motion material
+    if r.get("nat_loud", -99) > 17:  # crest > 17 dB: distinct sound events (mixed music sits ~10-14 dB)
+        t.add("natsound")  # real sound worth hearing under the music
+    if (r.get("tilt") is not None and 3.5 < abs(r["tilt"]) < 15 and r.get("camera", 0) < 0.3
+            and r["water"] > 0.15):  # a crooked SEA horizon is the classic mistake
+        t.add("tilted")
     if r["golden"] > 0.15:
         t.add("golden")
     if r["faces"] >= 3:
@@ -229,13 +287,14 @@ def ham(a, b):
 
 
 def cast(items):
-    reasons = {}
     for r in items:
         r["role"], r["why"] = None, []
     # 1) rejects: technical failures, then near-duplicates (keep the stronger twin)
     for r in items:
         if r["sharp"] < 0.22:
             r["role"], r["why"] = "reject", ["too blurry (out of focus or motion-smeared)"]
+        elif "tilted" in r["tags"] and r["quality"] < 0.6:
+            r["role"], r["why"] = "reject", [f"crooked horizon ({r['tilt']}°) and not strong enough to keep"]
         elif r["exposure"] < 0.28:
             r["role"], r["why"] = "reject", ["badly exposed (too dark or blown out)"]
         elif r["type"] == "video" and r["duration"] < 0.25:

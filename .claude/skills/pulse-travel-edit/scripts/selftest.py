@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Self-test for the Pulse edit studio: validates the pipeline WITHOUT rendering any edit.
+
+It checks, with synthetic inputs and ffmpeg's null output (no video files are written):
+  1. every colour grade preset parses and runs;
+  2. every VFX (each fx alone and stacked, both speeds, with watermark) parses and runs;
+  3. the finishing pass (film texture + hook text + title) parses and runs;
+  4. the sound-design mix graph (all SFX, gap, muffle, filter opening, J-cut natural sound, loudness) runs;
+  5. both story planners (pulse, day) on a synthetic casting: gap-free timeline, exact length, key roles
+     placed, no negative source times, ramps/flashes sane, SFX inside the timeline.
+
+Run it after any change:   python3 scripts/selftest.py        (exit code 0 = all good)
+"""
+import itertools, json, os, random, shutil, subprocess, sys, tempfile, types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import build_edit as B  # noqa: E402
+import grading, sound_design  # noqa: E402
+
+FAIL = []
+
+
+def ok(name, cond, detail=""):
+    print(("  PASS " if cond else "  FAIL ") + name + ("" if cond else f"  -> {detail}"))
+    if not cond:
+        FAIL.append(name)
+
+
+def ff_null(args, name):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y"] + args + ["-f", "null", "-"], capture_output=True, text=True)
+    ok(name, r.returncode == 0, r.stderr.strip()[-400:])
+
+
+SRC = ["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2"]
+
+
+def test_grades():
+    print("1. colour grades")
+    for preset, arc in [("pulse", 0), ("day", 0), ("day", 0.5), ("day", 1), ("teal-orange", 0), ("natural", 0)]:
+        ff_null(SRC + ["-vf", grading.grade_filter(preset, arc), "-frames:v", "5"], f"grade {preset} arc={arc}")
+    ok("grade none is None", grading.grade_filter("none") is None)
+
+
+def test_vfx():
+    print("2. VFX")
+    W, H, fps = 540, 960, 30
+    fxs = ["pushin", "punch", "spin", "bars", "popflash", "fadein_white", "fadeout_white", "fadeout_black",
+           "shake", "rgbsplit", "leak", "zoomthru", "rampblur"]
+    gf = grading.grade_filter("pulse")
+    for fx in fxs:
+        seg = {"frames": 12, "fx": [fx], "speed": 1.0}
+        ff_null(SRC + ["-vf", B.vf_for(seg, W, H, fps, gf, None), "-frames:v", "12"], f"fx {fx}")
+    for sp in (2.5, 0.5):
+        seg = {"frames": 12, "fx": ["rampblur"] if sp > 1 else [], "speed": sp}
+        ff_null(SRC + ["-vf", B.vf_for(seg, W, H, fps, gf, None), "-frames:v", "12"], f"speed {sp}x")
+    for combo in [("punch", "popflash", "shake"), ("pushin", "bars"), ("leak", "pushin"), ("zoomthru", "rgbsplit"),
+                  ("spin", "fadeout_white"), ("pushin", "fadein_white")]:
+        seg = {"frames": 12, "fx": list(combo), "speed": 1.0}
+        ff_null(SRC + ["-vf", B.vf_for(seg, W, H, fps, gf, "@my:handle's"), "-frames:v", "12"],
+                f"stack {'+'.join(combo)} + watermark")
+    seg = {"frames": 40, "fx": [], "speed": 1.0}  # source shorter than the slot: tpad must hold frames
+    r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=0.5", "-vf",
+                        B.vf_for(seg, W, H, fps, None, None), "-frames:v", "40", "-f", "framecrc", "-"],
+                       capture_output=True, text=True)
+    n = sum(1 for l in r.stdout.splitlines() if l and not l.startswith("#"))
+    ok(f"0.5 s source padded to the planned 40 frames (got {n}): no drift", r.returncode == 0 and n == 40,
+       r.stderr[-300:])
+
+
+def fake_args(**kw):
+    a = dict(film=True, hook_text="Maldives is just for resorts? Hell nah, we went local", title="Rasdhoo",
+             font=None, story="pulse", fps=30, bug="@my:handle's")
+    a.update(kw)
+    return types.SimpleNamespace(**a)
+
+
+def test_finishing(tmp):
+    print("3. finishing pass (film + text)")
+    P = types.SimpleNamespace(texts=[], segs=[{"t": 0.0, "role": "opener"}], t=10.0)
+    for story in ("pulse", "day"):
+        vf = B.finishing_vf(P, fake_args(story=story), 540, 960, tmp)
+        ff_null(["-f", "lavfi", "-i", "testsrc2=s=540x960:r=30:d=4", "-vf", ",".join(vf)], f"film+hook+title+watermark ({story})")
+    ok("font found", B.font_path() is not None)
+    ok("hook wraps to <=18 chars/line", all(len(l) <= 18 or " " not in l for l in B.wrap("Maldives is just for resorts? Hell nah")))
+
+
+def test_audio(tmp):
+    print("4. sound design mix")
+    wav = os.path.join(tmp, "tone.wav")  # tiny synthetic test asset (6 s), not an edit render
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=6", "-ac", "2", wav], check=True)
+    af = sound_design.music_filters([(0.5, 1.5)], [(1.5, 2.5)], 5.0, gap=(2.3, 2.5))
+    events = [(0.2, "whoosh"), (2.5, "riser"), (2.5, "impact"), (1.0, "splash"), (3.0, "swell"), (3.5, "click")]
+    nat = [(wav, 0.0, 0.0, 1.0, -4), (wav, 1.2, 3.75, 1.0, -12)]
+    cmd = sound_design.mix_cmd(["-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=5"], wav, 0.0, 5.0, af, events,
+                               tmp, sfx=True, nat=nat)
+    r = subprocess.run(cmd + ["-f", "null", "-"], capture_output=True, text=True)
+    ok("mix: music + 6 SFX + gap + muffle + opening + 2 J-cut nat sounds + -14 LUFS master", r.returncode == 0,
+       r.stderr[-500:])
+    # loudness target: mix a 20 s synthetic "song" (audio only, temp file deleted) and measure it
+    song = os.path.join(tmp, "song.wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "aevalsrc='0.08*sin(2*PI*110*t)+0.05*sin(2*PI*440*t)*(0.5+0.5*sin(2*PI*2*t))':d=20:s=44100",
+                    "-ac", "2", song], check=True)
+    af = sound_design.music_filters([], [], 20.0, gap=(9.7, 10.0))
+    cmd = sound_design.mix_cmd(["-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=20"], song, 0.0, 20.0, af,
+                               [(10.0, "riser"), (10.0, "impact"), (4.0, "whoosh")], tmp, sfx=True)
+    cmd = [c for i, c in enumerate(cmd) if not (c == "0:v" or (c == "-map" and cmd[i + 1] == "0:v"))]
+    mixed = os.path.join(tmp, "mixed.wav")
+    subprocess.run(cmd + [mixed], check=True, capture_output=True)
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", mixed, "-af", "ebur128=peak=true", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    import re
+    I = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)[-1])
+    TP = float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", r.stderr)[-1])
+    ok(f"master loudness {I:.1f} LUFS (target -14 +/-1)", abs(I + 14) <= 1.0)
+    ok(f"master true peak {TP:.1f} dBTP (target <= -1)", TP <= -0.9)
+    for name, (g, d) in sound_design.SFX_SPECS.items():
+        ok(f"sfx {name} has a gain", name in sound_design.SFX_GAIN)
+
+
+def synthetic_casting(tmp):
+    rng = random.Random(3)
+    items = []
+    roles = {"opener": ("place", "calm"), "hero_ocean": ("ocean", "underwater"), "hero_people": ("people",),
+             "hero_place": ("place",), "pause": ("people",), "drop": ("action", "people"), "outro": ("people",),
+             "hook": ("people",), "finale": ("people", "group")}
+    themes = [("underwater", "ocean"), ("ocean",), ("people",), ("place",), ("golden", "people"), ("action", "ocean"),
+              ("slowmo", "action"), ("people", "natsound")]
+    k = 0
+    for role, tags in roles.items():
+        k += 1
+        items.append((f"V{k:03d}.mp4", role, tags, "video", 4.0))
+    for i in range(70):
+        k += 1
+        typ = "photo" if i % 4 == 0 else "video"
+        items.append((f"{'P' if typ == 'photo' else 'V'}{k:03d}.{'jpg' if typ == 'photo' else 'mp4'}",
+                      "flash" if typ == "photo" or i % 3 == 0 else "body", themes[i % len(themes)], typ,
+                      round(rng.uniform(0.6, 6), 2)))
+    out = []
+    for f, role, tags, typ, dur in items:
+        p = os.path.join(tmp, f)
+        open(p, "w").close()
+        out.append({"file": f, "path": p, "type": typ, "duration": dur, "role": role, "tags": list(tags),
+                    "best_t": 0.3, "peak_motion_t": 0.8, "taken": rng.uniform(0, 1e5),
+                    "move_dir": rng.choice(["left", "right", "static"]), "hue": 100})
+    path = os.path.join(tmp, "casting.json")
+    json.dump({"items": out}, open(path, "w"))
+    return path
+
+
+def test_planners(tmp):
+    print("5. story planners (synthetic casting + 125 BPM song, drop at 16 s)")
+    casting = synthetic_casting(tmp)
+    period = 60 / 125
+    music = {"beats": [i * period for i in range(int(62 / period))], "period": period, "drop": 16.32,
+             "total": 62.0, "bpm": 125.0}
+    must = {"pulse": {"opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop", "outro"},
+            "day": {"hook", "opener", "drop", "finale"}}
+    for story, fn in (("pulse", B.plan_pulse), ("day", B.plan_day)):
+        for seed in (1, 2, 3):
+            for extras, match in itertools.product((True, False), (True, False)):
+                B.Planner.extras, B.Pool.match_cuts = extras, match
+                rng = random.Random(seed)
+                pool = B.Pool(None, rng, casting=casting, story=story)
+                P, drop, end_t = fn(music, pool, 30, 60.0, rng)
+                tag = f"{story} seed={seed} extras={extras} match={match}"
+                t, gaps = 0.0, 0
+                for s in P.segs:
+                    gaps += abs(s["t"] - t) > 0.5 / 30
+                    t = s["t"] + s["frames"] / 30
+                placed = {s["role"] for s in P.segs if s["role"] and s["clip"] and s["clip"]["role"] == s["role"]}
+                bad_src = [s for s in P.segs if s["src"] < 0]
+                zero = [s for s in P.segs if s["frames"] < 1]
+                sfx_out = [e for e in P.events if not (0 <= e[0] <= end_t + 0.01)]
+                drop_seg = next((s for s in P.segs if s["role"] == "drop"), None)
+                ok(f"{tag}: gap-free, ends at {end_t:.2f}s", gaps == 0 and abs(t - end_t) < 0.05, f"gaps={gaps} end={t}")
+                ok(f"{tag}: key roles placed", must[story] <= placed, f"missing {must[story] - placed}")
+                ok(f"{tag}: drop cut on the beat", drop_seg is not None and abs(drop_seg["t"] - drop) < 0.04,
+                   f"{drop_seg and drop_seg['t']} vs {drop}")
+                ok(f"{tag}: sane segments/SFX", not bad_src and not zero and not sfx_out,
+                   f"neg src {len(bad_src)} zero {len(zero)} sfx {sfx_out[:2]}")
+    B.Planner.extras, B.Pool.match_cuts = True, False
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="pulse_selftest_")
+    try:
+        test_grades()
+        test_vfx()
+        test_finishing(tmp)
+        test_audio(tmp)
+        test_planners(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"\n{'ALL PASSED' if not FAIL else str(len(FAIL)) + ' FAILED: ' + ', '.join(FAIL[:10])}")
+    sys.exit(1 if FAIL else 0)
+
+
+if __name__ == "__main__":
+    main()

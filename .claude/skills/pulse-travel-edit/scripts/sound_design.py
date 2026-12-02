@@ -22,12 +22,19 @@ SFX_SPECS = {
               "afade=t=in:d=1.9:curve=exp", 2.0),
     "impact": ("aevalsrc='0.95*sin(2*PI*52*t)*exp(-3.2*t)+0.4*sin(2*PI*104*t)*exp(-6*t)':d=1.4[b];"
                "anoisesrc=d=0.08:c=white:a=0.6[c];[b][c]amix=inputs=2:normalize=0,lowpass=f=6000", 1.4),
+    # reverse swell: a whoosh played backwards, so it GROWS into the cut (white flashes, light leaks)
+    "swell": ("anoisesrc=d=0.9:c=pink:a=0.9,highpass=f=300,lowpass=f=7000,"
+              "afade=t=in:d=0.12,afade=t=out:st=0.15:d=0.75:curve=exp,areverse", 0.9),
+    # camera shutter click: the start of a photo-flash burst
+    "click": ("anoisesrc=d=0.06:c=white:a=1,highpass=f=2500,afade=t=out:st=0.004:d=0.05[a];"
+              "aevalsrc='0.5*sin(2*PI*1800*t)*exp(-90*t)':d=0.06[b];[a][b]amix=inputs=2:normalize=0", 0.06),
     "splash": ("anoisesrc=d=0.7:c=white:a=0.8,lowpass=f=3500,highpass=f=300,"
                "afade=t=in:d=0.03,afade=t=out:st=0.05:d=0.65:curve=exp", 0.7),
 }
 
 # relative loudness (dB) under the music
-SFX_GAIN = {"whoosh": -9, "riser": -8, "impact": -4, "splash": -8}
+SFX_GAIN = {"whoosh": -9, "riser": -8, "impact": -4, "splash": -8, "swell": -10, "click": -12}
+END_ALIGNED = {"riser", "swell"}  # these END on their event time
 
 
 def make_sfx(tmp):
@@ -40,7 +47,7 @@ def make_sfx(tmp):
     return paths
 
 
-def music_filters(muffle_spans, open_spans, end_t, fade_out=2.5, fade_to="music"):
+def music_filters(muffle_spans, open_spans, end_t, fade_out=2.5, gap=None):
     """Low-pass windows for underwater shots, plus a stepped 'filter opening' sweep into the drop."""
     af = []
     for a, b in muffle_spans:
@@ -49,21 +56,30 @@ def music_filters(muffle_spans, open_spans, end_t, fade_out=2.5, fade_to="music"
         step = (b - a) / 4
         for k, f in enumerate((600, 1200, 2400, 5000)):
             af.append(f"lowpass=f={f}:enable='between(t,{a + k * step:.3f},{a + (k + 1) * step:.3f})'")
+    if gap:  # "the gap": a half-beat of silence right before the drop makes it hit harder
+        af.append(f"volume=0:enable='between(t,{gap[0]:.3f},{gap[1] - 0.01:.3f})'")
     fade = min(fade_out, end_t * 0.1)
     af += ["afade=t=in:d=0.3", f"afade=t=out:st={end_t - fade:.3f}:d={fade:.3f}"]
     return ",".join(af)
 
 
-def mix(video, music, music_offset, end_t, music_af, events, out, tmp, sfx=True):
-    """events: list of (time_sec, sfx_name). The SFX tail is aligned so risers END at their time."""
-    inputs = ["-i", video, "-ss", str(music_offset), "-i", music]
+def mix(video, music, music_offset, end_t, music_af, events, out, tmp, sfx=True, nat=None, master=True):
+    """events: list of (time_sec, sfx_name). Risers/swells END at their time; whooshes peak on it."""
+    cmd = mix_cmd(["-i", video], music, music_offset, end_t, music_af, events, tmp, sfx, nat, master)
+    subprocess.run(cmd + ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
+                          out], check=True)
+
+
+def mix_cmd(video_input, music, music_offset, end_t, music_af, events, tmp, sfx=True, nat=None, master=True):
+    """The ffmpeg command (without output options) - separate so selftest.py can validate it with -f null."""
+    inputs = list(video_input) + ["-ss", str(music_offset), "-i", music]
     graph = [f"[1:a]{music_af},aresample=44100,aformat=channel_layouts=stereo[m]"]
     labels = ["[m]"]
     if sfx and events:
         paths = make_sfx(tmp)
         for k, (t, name) in enumerate(events):
             d = SFX_SPECS[name][1]
-            start = t - d if name == "riser" else (t - 0.18 if name == "whoosh" else t)
+            start = t - d if name in END_ALIGNED else (t - 0.18 if name == "whoosh" else t)
             start = max(0.0, start)
             if start >= end_t:
                 continue
@@ -72,8 +88,16 @@ def mix(video, music, music_offset, end_t, music_af, events, out, tmp, sfx=True)
             ms = int(start * 1000)
             graph.append(f"[{idx}:a]volume={SFX_GAIN[name]}dB,adelay={ms}|{ms}[s{k}]")
             labels.append(f"[s{k}]")
+    # natural sound from the clips themselves (J-cut: it starts a little before its picture)
+    for k, (path, src, start, dur, gain) in enumerate(nat or []):
+        inputs += ["-ss", f"{max(0, src):.3f}", "-t", f"{dur:.3f}", "-i", path]
+        idx = inputs.count("-i") - 1
+        ms = int(max(0, start) * 1000)
+        graph.append(f"[{idx}:a]aformat=channel_layouts=stereo,aresample=44100,highpass=f=120,volume={gain}dB,"
+                     f"afade=t=in:d=0.12,afade=t=out:st={max(0, dur - 0.2):.3f}:d=0.2,adelay={ms}|{ms}[n{k}]")
+        labels.append(f"[n{k}]")
+    tail = (",loudnorm=I=-14:TP=-1:LRA=11,aresample=48000" if master else "")
     graph.append("".join(labels) + f"amix=inputs={len(labels)}:normalize=0:duration=first,"
-                 f"alimiter=limit=0.95,atrim=0:{end_t:.3f}[a]")
-    subprocess.run(["ffmpeg", "-v", "error", "-y"] + inputs +
-                   ["-filter_complex", ";".join(graph), "-map", "0:v", "-map", "[a]", "-t", f"{end_t:.3f}",
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], check=True)
+                 f"alimiter=limit=0.95{tail},atrim=0:{end_t:.3f}[a]")
+    return (["ffmpeg", "-v", "error", "-y"] + inputs +
+            ["-filter_complex", ";".join(graph), "-map", "0:v", "-map", "[a]", "-t", f"{end_t:.3f}"])
