@@ -183,7 +183,8 @@ class Pool:
             if rc:
                 pur = (lambda c: purity(c["tags"], want)) if want else (lambda c: 0)
                 tail = (lambda c: c["taken"]) if chrono else (lambda c: self.rng.random())
-                return sorted(rc, key=lambda c: (-pur(c), len(c["used"]), roles.index(c["role"]), tail(c)))[0]
+                # theme purity matters, but a shot used 3+ times loses to a fresh near-theme one
+                return sorted(rc, key=lambda c: (0.8 * len(c["used"]) - pur(c), roles.index(c["role"]), tail(c)))[0]
         cands = [c for c in self.clips if purity(c["tags"], want) > 0] if want else []
         cands = cands or self.clips
         cands = [c for c in cands if c["dur"] >= need] or cands
@@ -280,7 +281,7 @@ class Planner:
             half.append(end)
         i, since = 0, 0
         while i < len(half) - 1:
-            t0 = max(half[i], self.t)
+            t0 = self.t if self.segs else half[i]  # contiguous: never leave a hole after a burst
             if burst_every and since >= burst_every and self.rng.random() < 0.7:
                 self.burst(self.rng.choice([6, 7, 8]), want)
                 while i < len(half) - 1 and half[i] <= self.t + 0.05:
@@ -372,7 +373,7 @@ def plan_day(music, pool, fps, length, rng):
     # 4. chapters split by white flashes; one whip-spin into the island chapter
     finale_len = min(max(5 * period, 2.5), 3.5)
     chapters = [("people", "hero_people"), ("place", "hero_place"), ("surface", "hero_ocean")]
-    if pool.count("golden") >= 2:
+    if pool.count("golden") >= 6:  # only a real chapter if there is enough golden-hour footage
         chapters.append(("golden", None))
     avail = drop + 2 * period, end_t - finale_len
     weights = [max(3, min(12, pool.count(th))) for th, _ in chapters]
@@ -514,6 +515,11 @@ def main():
                "sfx": [[round(t, 3), n] for t, n in sorted(P.events)], "muffled": P.muffle, "filter_open": P.opening,
                "segments": summary}, open(plan_path, "w"), indent=1)
     print(f"plan written to {plan_path}")
+    t = 0.0
+    for s in P.segs:  # the timeline must be gap-free, or picture and music drift
+        if abs(s["t"] - t) > 0.5 / args.fps:
+            print(f"WARNING: timeline gap/overlap at {t:.2f}s -> {s['t']:.2f}s", flush=True)
+        t = s["t"] + s["frames"] / args.fps
     if args.plan_only:
         return
     render(P, args, W, H, drop, end_t)
