@@ -271,6 +271,53 @@ def test_story_director(tmp):
        and req["params"]["generate_audio"] is False)
 
 
+def test_production_pack(tmp):
+    print("7. production pack (shot list, routing, EDL, missing shots, QA)")
+    import production_pack as PP
+    casting = synthetic_casting(tmp)
+    items = json.load(open(casting))["items"]
+    period = 60 / 125
+    music = {"beats": [i * period for i in range(int(32 / period))], "period": period, "drop": 8.16, "total": 31.0,
+             "bpm": 125.0}
+    rng = random.Random(4)
+    pool = B.Pool(None, rng, casting=casting, story="pulse")
+    P, drop, end_t = B.run_story("pulse", music, pool, 30, 30.0, rng, {})
+    plan = {"story": "pulse", "bpm": 125.0, "drop": drop, "length": end_t, "fps": 30, "size": "1080x1920",
+            "grade": "pulse", "film": False, "beats": music["beats"], "period": period, "gap": P.gap,
+            "sfx": [[t, n] for t, n in sorted(P.events)], "muffled": P.muffle, "filter_open": P.opening,
+            "texts": [list(x) for x in P.texts],
+            "segments": [{"t": s["t"], "frames": s["frames"], "kind": s["kind"], "fx": s["fx"], "role": s["role"],
+                          "image": bool(s["clip"] and s["clip"]["image"]), "speed": s.get("speed", 1.0),
+                          "clip": os.path.basename(s["clip"]["path"]) if s["clip"] else "WHITE", "src": s["src"]}
+                         for s in P.segs]}
+    sh = PP.shots(plan, items)
+    ok(f"shot list built ({len(sh)} shots, bursts grouped)", 5 < len(sh) < len(plan["segments"]))
+    ok("every shot has camera, transition, beat, tool and FREE/PAID tag",
+       all(s["camera"] and s["transition"] and s["beat"] and s["tools"] and all(
+           "[FREE]" in t or "[PAID]" in t for t in s["tools"]) for s in sh))
+    ok("shots are contiguous", all(abs(a["end"] - b["t"]) < 0.02 for a, b in zip(sh, sh[1:])))
+    e = PP.edl(plan, "t", 30)
+    ok("EDL has one event per segment", e.count("* FROM CLIP NAME") + e.count("WHITE FLASH") == len(plan["segments"]))
+    ok("EDL timecode math", PP.tc(61.5, 30) == "00:01:01:15")
+    items2 = [dict(r) for r in items]
+    for r in items2:
+        r["faces"] = 0 if "people" not in r["tags"] else 1
+    miss = PP.missing_shots(items2, [], "9:16")
+    ok("missing-shot references share one setting", all(len({("underwater" if "underwater" in r["tags"] else
+        "ocean" if "ocean" in r["tags"] else "land") for r in items2 if r["file"] in m["refs"]}) == 1 for m in miss))
+    ok("missing-shot prompts keep the Avoid clause and forbid invented landmarks",
+       all("Avoid:" in m["prompt"] and "no new landmarks" in m["prompt"] for m in miss))
+    res, weak = PP.qa(plan, items, sh, [], [], [("Music", "x", "UNVERIFIED", "?", "BLOCKER: x")], {"platform": "9:16"})
+    ok("unverified music licence blocks delivery", any(r[0] == "Licensing sheet" and r[1] == "FAIL" for r in res))
+    ok("weakest shots list each file once", len({w[2] for w in weak}) == len(weak))
+    notes = [{"file": items[0]["file"], "people": 0, "setting": "underwater"}]
+    fixed = PP.apply_notes([dict(items[0], tags=["people", "ocean"])], notes)[0]
+    ok("vision notes override detector tags in the pack", "people" not in fixed["tags"] and "underwater" in fixed["tags"])
+    bs = PP.blender_script({"dur": 2.0}, "IMG_1.jpg", "9:16", 30, "renders")
+    compile(bs, "blender_script", "exec")
+    ok("Blender parallax script is valid Python (1080x1920, 72 frames)", "RES_X, RES_Y = 1080, 1920" in bs and "72" in bs)
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="pulse_selftest_")
     try:
@@ -280,6 +327,7 @@ def main():
         test_audio(tmp)
         test_planners(tmp)
         test_story_director(tmp)
+        test_production_pack(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{'ALL PASSED' if not FAIL else str(len(FAIL)) + ' FAILED: ' + ', '.join(FAIL[:10])}")

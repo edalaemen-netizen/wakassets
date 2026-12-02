@@ -165,8 +165,8 @@ def plan_rewind(P, music, pool, length, rng, opts):
 
 
 def fit_rewind(st):
-    s = 0.35 * (st["span_hours"] >= 2) + 0.25 * min(1, st["videos"] / 25) + 0.25 * (st["group"] or st["faces"] >= 3) \
-        + 0.15 * (st["time_known"] > 0.5)
+    s = (0.35 * (st["span_hours"] >= 2) + 0.25 * min(1, st["videos"] / 25) + 0.25 * (st["group"] or st["faces"] >= 3)
+         + 0.15 * (st["time_known"] > 0.5)) * min(1.0, st["videos"] / 8)  # the rewind montage needs video clips
     return s, [f"footage spans {st['span_hours']:.1f} h (a long day rewinds best)",
                f"{st['videos']} videos (the rewind uses video, not photos)",
                "needs a strong ending shot (group or smile) to open on"]

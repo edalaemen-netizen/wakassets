@@ -560,8 +560,8 @@ def vf_for(seg, W, H, fps, grade_f, bug):
     if "popflash" in fx:
         base.append("eq=brightness=0.35:enable='lt(n,2)'")
     k = max(2, min(n - 1, int(fps * 0.7)))
-    if "fadein_white" in fx:
-        base.append(f"fade=t=in:s=0:n={k}:color=white")
+    if "fadein_white" in fx:  # short (0.35 s): the hook must read within the first 2 seconds
+        base.append(f"fade=t=in:s=0:n={max(2, min(n - 1, int(fps * 0.35)))}:color=white")
     if "fadeout_white" in fx:
         base.append(f"fade=t=out:s={n - k}:n={k}:color=white")
     if "fadeout_black" in fx:
@@ -774,6 +774,8 @@ def main():
     json.dump({"story": args.story, "bpm": music["bpm"], "drop": drop, "length": end_t,
                "sfx": [[round(t, 3), n] for t, n in sorted(P.events)], "muffled": P.muffle, "filter_open": P.opening,
                "texts": [list(x) for x in P.texts], "gap": P.gap,
+               "beats": [round(b, 3) for b in music["beats"] if b <= end_t + 1], "period": music["period"],
+               "size": args.size, "fps": args.fps, "grade": args.grade_ref or args.grade, "film": args.film,
                "segments": summary}, open(plan_path, "w"), indent=1)
     print(f"plan written to {plan_path}")
     t = 0.0

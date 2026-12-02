@@ -262,10 +262,13 @@ def duration_for(model, slot):
     return int(min(hi, max(lo, round(need))))
 
 
+ASPECT = "9:16"  # set from --aspect (platform): 9:16 or 16:9
+
+
 def request_for(idx, item, prompt, model, slot, end_file=None):
     spec = MODELS[model]
     p = dict(spec["params"])
-    p.update({"model": model, "prompt": prompt, "aspect_ratio": "9:16", "duration": duration_for(model, slot),
+    p.update({"model": model, "prompt": prompt, "aspect_ratio": ASPECT, "duration": duration_for(model, slot),
               "medias": [{"role": spec["start_role"], "value": "{{media:%s}}" % item["file"]}]})
     if model == "minimax_hailuo":
         p.pop("aspect_ratio")  # the photo's framing drives it; the edit crops to 9:16
@@ -391,6 +394,8 @@ def upscale_list(items, plan=None, limit=12):
 
 
 def cmd_write(a):
+    global ASPECT
+    ASPECT = a.aspect
     items, plan = load(a)
     notes = json.load(open(a.notes))["photos"]
     by = {r["file"]: r for r in items}
@@ -515,6 +520,7 @@ def main():
     w.add_argument("--premium", action="store_true", help="cinematic_studio_3_0 for hero shots")
     w.add_argument("--bridges", action="store_true", help="add photo-to-photo transition generations")
     w.add_argument("--max-upscales", type=int, default=12, help="cap on planned upscales (cost control)")
+    w.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16", help="platform aspect ratio")
     f = sub.add_parser("fill")
     f.add_argument("--out", default="story")
     f.add_argument("--media-ids", required=True, help='JSON {"IMG_001.jpg": "<media uuid>", ...}')

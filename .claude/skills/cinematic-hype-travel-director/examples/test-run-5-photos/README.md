@@ -1,0 +1,20 @@
+# Test run: 5 sample photos → "Rasdhoo" (countdown, 20 s, 9:16)
+
+**Input:** 5 photos (720p frames from the user's Maldives reel), the reel's audio as stand-in music, and a partial
+brief (`brief.json`: trip name, platform, length, logline). **Nothing paid ran. No video was rendered.**
+
+| Step | Result |
+|---|---|
+| 1. Intake | 5 photos inventoried (no GPS, landscape 1280×720). Open questions: **music mood, people** (`questions.md`) |
+| Editor's review | Fixed 2 machine mistakes: the turtle had been cast as "pause" and the painted plate as "establishing". Recast: hook = laughing man in the sea, drop = fish school, finale = hammock at the end of the day |
+| 2. Story | Pitch ranking with 5 photos: countdown 0.25 > colour 0.24 > film roll 0.21 (rewind dropped to 0.06 once it required videos). Concept: **countdown 5 → 1**, where the drop is #1. Logline: "five moments that made us skip the resorts and live the island like locals". Acts: hook 0–1.0 s → journey 1.0–6.0 s → climax 6.0–17.5 s → payoff 17.5–20 s |
+| 3. Shot list | 34 shots, each with beat, camera move, transition, speed, VFX (effect · layers · intensity), SFX, tool, FREE/PAID |
+| 4–5. Rhythm and colour | 123 BPM grid, the gap before the drop; base look `pulse` + Resolve and CapCut values; per-scene adjustments (people → sea → underwater → sea) |
+| 6. VFX | Push-ins, dim for numerals, zoom-throughs, punch + shake + white pop on the drop, fade to black |
+| 7. Sound | Sea ambience → underwater room tone → sea; heartbeat intro, whooshes per number, riser → impact; −14 LUFS |
+| 8. Generation | 5 animate-the-photo prompts (faces → Hailuo, scenes → Seedance; free route first) + **1 missing shot** (B-roll texture, references = the 2 sea-surface photos, no people, no invented landmarks) |
+| 9. Deliverables | All files in this folder, plus 2 Blender parallax scripts (plate and turtle; faces are animated instead) |
+| QA | Hook ✔, pacing ✔, colour match ✔, platform ✔. **Repetition WARN** (5 photos fill 20 s, ×21 reuse). **Licensing FAIL**: the music licence is unverified, so swap it or confirm it. Weakest shots: all 5 are 720p (upscale), the hammock photo is held 2.5 s (animate it) |
+
+**What a real run needs from the user:** the music mood and track (with its licence), the people's names and consent,
+and more assets (25+). Or approve the paid animations and the missing B-roll after seeing the credit estimate.
