@@ -598,14 +598,16 @@ def main():
     items = json.load(open(a.casting))["items"]
     plan = json.load(open(a.plan))
     brief = json.load(open(a.brief)) if a.brief and os.path.exists(a.brief) else {}
-    notes, gens, ups = [], [], []
+    notes, gens, ups, anim_log, blocked = [], [], [], {}, []
     if a.story:
         nf = os.path.join(a.story, "vision_notes.json")
         gf = os.path.join(a.story, "generation_plan.json")
         notes = json.load(open(nf))["photos"] if os.path.exists(nf) else []
         if os.path.exists(gf):
             g = json.load(open(gf))
-            gens, ups = g.get("requests", []), g.get("upscales", [])
+            gens, ups, blocked = g.get("requests", []), g.get("upscales", []), g.get("blocked", [])
+        lf = os.path.join(a.story, "animation_log.json")
+        anim_log = json.load(open(lf)) if os.path.exists(lf) else {}
     apply_notes(items, notes)
     os.makedirs(os.path.join(a.out, "blender"), exist_ok=True)
     fps = plan.get("fps", 30)
@@ -713,6 +715,9 @@ def main():
                   f"[PAID] Higgsfield · free alternative: Hailuo/Kling free tier with the same prompt", "", "```", p["prompt"], "```", ""]
     else:
         G += ["## A. Animate your photos", "", "Run `story_director.py draft/write` first if photos should move.", ""]
+    if blocked:
+        G += ["## Blocked from animation (they use the approved still with parallax / Ken Burns)", ""]
+        G += [f"- `{b_['file']}`: " + "; ".join(b_["reasons"]) for b_ in blocked] + [""]
     G += ["## B. Missing shots (generated only because the gallery lacks them; your photos are the references)", ""]
     if not miss:
         G += ["None: the gallery covers establishing, B-roll and closing.", ""]
@@ -814,6 +819,16 @@ def main():
     lic = licensing(brief, plan, gens, miss, B.font_path())
     Lh = ["# Licensing and credits", "", "| Asset | What | Licence | Attribution | Status |", "|---|---|---|---|---|"]
     Lh += [f"| {a_} | {b_} | {c_} | {d_} | {e_} |" for a_, b_, c_, d_, e_ in lic]
+    if anim_log:
+        Lh += ["", "## Animated shots log", "", "| # | Photo | Model | Seed | Enhancement | People | Attempts | Last score | Status |",
+               "|---|---|---|---|---|---|---|---|---|"]
+        for i, e_ in sorted(anim_log.items(), key=lambda kv: int(kv[0])):
+            last = e_["attempts"][-1]["score"] if e_["attempts"] else "-"
+            Lh.append(f"| {i} | {e_['file']} | {e_['model']} | {e_['seed']} | {e_['level']} | "
+                      f"{', '.join(e_['persons']) or '-'} | {len(e_['attempts'])} | {last} | {e_['status']} |")
+        Lh += ["", "### Prompts used"]
+        for i, e_ in sorted(anim_log.items(), key=lambda kv: int(kv[0])):
+            Lh += ["", f"**#{i} {e_['file']}**", "```", e_["prompt"], "```"]
     Lh += ["", "**Credits (for the caption or end card):** " + ", ".join(
         [f"Music: {brief.get('music_credit')}" if brief.get("music_credit") else "Music: (fill in)"] +
         ["Edit, sound design and grade: you"] + (["Some shots AI-animated (Higgsfield)"] if gens or miss else [])),

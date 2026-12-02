@@ -23,7 +23,10 @@ Workflow
 """
 import argparse, datetime, json, os, re, subprocess, sys
 
-PROMPT_LIMIT = 1150  # keep under typical model limits (refs allow 1200)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import animation_guard as AG  # noqa: E402
+
+PROMPT_LIMIT = 1500  # people prompts carry the mandatory blocks; re-check each model's limit with models_explore get
 NOTE_FIELDS = ("subject", "wardrobe", "action", "mood", "motion", "keep")
 EMPTY = re.compile(r"^\s*(none|n/?a|no|-|nothing)\s*\.?\s*$", re.I)
 
@@ -38,13 +41,16 @@ KEY_ROLES = ("opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop
 MODELS = {
     "seedance_2_5": {"why": "default photo-to-video, 1080p, 4-30 s, start/end frames, strong scene and camera motion",
                      "params": {"mode": "omni_reference", "resolution": "1080p", "generate_audio": False},
-                     "start_role": "start_image", "end_role": "end_image", "dur": (4, 30)},
+                     "start_role": "start_image", "end_role": "end_image", "dur": (4, 30), "seed": False},
     "minimax_hailuo": {"why": "natural physics and facial emotion: best for people and faces",
                        "params": {"variant": "minimax-2.3", "resolution": "1080"},
-                       "start_role": "start_image", "end_role": "end_image", "dur_options": (6, 10)},
+                       "start_role": "start_image", "end_role": "end_image", "dur_options": (6, 10), "seed": False},
     "cinematic_studio_3_0": {"why": "premium cinema-grade hero shots (--premium)",
                              "params": {"resolution": "1080p", "generate_audio": False},
-                             "start_role": "start_image", "end_role": "end_image", "dur": (4, 15)},
+                             "start_role": "start_image", "end_role": "end_image", "dur": (4, 15), "seed": False},
+    "magi_2": {"why": "1080p image-to-video with a SEED: repeatable clips of the same person (--seed-lock)",
+               "params": {"resolution": "1080p", "generate_audio": False},
+               "start_role": "start_image", "end_role": "end_image", "dur": (4, 30), "seed": True},
 }
 
 
@@ -195,7 +201,7 @@ def sentence(x):
     return x.strip().rstrip(".")
 
 
-def compose_prompt(item, note, ex, tod):
+def compose_prompt(item, note, ex, tod, persons=None):
     """Priority packing: essentials always fit (subject, action, identity, camera, avoid); extras only while room."""
     tags = set(item["tags"])
     if isinstance(note.get("people"), int):  # what Claude SAW overrides the detector
@@ -216,15 +222,18 @@ def compose_prompt(item, note, ex, tod):
         essentials.append(f"Action: {sentence(note['action'])}, {energy}.")
     if filled(note.get("motion")):
         essentials.append(f"Motion: {sentence(note['motion'])}.")
-    if people:
-        who = "the same person, identical face" if n_faces == 1 else "the same people, identical faces"
-        essentials.append(f"Keep {who}, identity, body, hair, clothes and accessories; true-to-photo skin tone and "
-                          "texture with pores, natural blinking and micro-expressions, no beautification.")
-    move = ROLE_CAMERA[role].replace("the faces", "the face") if n_faces == 1 else ROLE_CAMERA[role]
-    if not people:
-        move = move.replace("toward the faces", "toward the subject").replace("on the person", "on the subject")
+    if people:  # LOOK ENHANCEMENT animation rules: Character Bible + mandatory blocks, same level every frame
+        for p in persons or []:
+            essentials.append(f"Character {AG.bible_block(p)}")
+        essentials.append(AG.POSITIVE[0].upper() + AG.POSITIVE[1:] + ".")
+        essentials.append("Same enhancement level in every frame: no flicker, no skin-smoothing pulses, no change in "
+                          "eye or teeth brightness; pores, freckles and natural lines stay visible in motion.")
+        move = AG.FLATTER.get(role, AG.FLATTER_DEFAULT) + "; no wide-angle distortion on faces"
+    else:
+        move = ROLE_CAMERA[role].replace("toward the faces", "toward the subject").replace("on the person", "on the subject")
     essentials.append(f"Camera: {move}; {camera_line(ex, setting)}.")
-    avoid = ("Avoid: morphing, warped faces or hands, extra limbs, new people or objects, flicker, text, scene cuts, "
+    avoid = (f"Avoid: {AG.NEGATIVE}, new people or objects, text, scene cuts." if people else
+             "Avoid: morphing, warped faces or hands, extra limbs, new people or objects, flicker, text, scene cuts, "
              "CGI look.")
     light = SETTINGS[setting]["light"] or LIGHT.get(tod, LIGHT["day"])
     extras = [f"Must stay unchanged: {sentence(note['keep'])}." if filled(note.get("keep")) else None,
@@ -242,10 +251,12 @@ def compose_prompt(item, note, ex, tod):
     return prompt
 
 
-def choose_model(item, premium, note=None):
+def choose_model(item, premium, note=None, seed_lock=False):
     tags = set(item["tags"])
     if note is not None and isinstance(note.get("people"), int):
         item = dict(item, faces=note["people"])
+    if seed_lock and item.get("faces", 0) > 0:
+        return "magi_2"
     if premium and item["role"] in ("opener", "hero_ocean", "hero_people", "hero_place", "finale"):
         return "cinematic_studio_3_0"
     if item.get("faces", 0) > 0 and "underwater" not in tags:
@@ -265,11 +276,13 @@ def duration_for(model, slot):
 ASPECT = "9:16"  # set from --aspect (platform): 9:16 or 16:9
 
 
-def request_for(idx, item, prompt, model, slot, end_file=None):
+def request_for(idx, item, prompt, model, slot, end_file=None, media=None, seed=None):
     spec = MODELS[model]
     p = dict(spec["params"])
     p.update({"model": model, "prompt": prompt, "aspect_ratio": ASPECT, "duration": duration_for(model, slot),
-              "medias": [{"role": spec["start_role"], "value": "{{media:%s}}" % item["file"]}]})
+              "medias": [{"role": spec["start_role"], "value": "{{media:%s}}" % (media or item["file"])}]})
+    if seed is not None and spec.get("seed"):
+        p["seed"] = int(seed)
     if model == "minimax_hailuo":
         p.pop("aspect_ratio")  # the photo's framing drives it; the edit crops to 9:16
     if end_file:
@@ -350,12 +363,14 @@ def cmd_draft(a):
         need = PEOPLE_FIELDS if ("people" in r["tags"] or r.get("faces", 0) > 0) else SCENE_FIELDS
         notes.append({"file": r["file"], "path": r["path"], "role": r["role"], "slot_seconds": slot,
                       "auto": {"tags": r["tags"], "faces": r.get("faces", 0), "time_of_day": tod, **ex},
-                      "required": list(need), "people": None, "setting": "", **{f: "" for f in NOTE_FIELDS}})
+                      "required": list(need), "people": None, "who": [], "setting": "",
+                      **{f: "" for f in NOTE_FIELDS}})
     out = os.path.join(a.out, "vision_notes.json")
     json.dump({"instructions": "Open each photo with the Read tool. Describe ONLY what you see, concretely: subject "
                                "(who/what, how many, where in frame), wardrobe (colours, items), action (what they "
                                "are doing, which way they face), people (how many people you SEE; 0 for none), setting (one of underwater, "
-                               "sea_surface, beach, land, indoor, aerial), mood, motion (the believable 3-6 s continuation of "
+                               "sea_surface, beach, land, indoor, aerial), who (Character Bible IDs of the people in the photo, ONLY as "
+                               "the user confirmed them), mood, motion (the believable 3-6 s continuation of "
                                "this exact moment), keep (details that must not change: logos, tattoos, a hat...). "
                                "Never invent people, names or events.", "photos": notes}, open(out, "w"), indent=1)
     print(f"{len(notes)} photos to animate -> fill {out}")
@@ -407,23 +422,46 @@ def cmd_write(a):
         raise SystemExit("vision notes incomplete, look at the photos and fill them first:\n  " +
                          "\n  ".join(missing + [f"{j}: placeholder text" for j in junk]))
     os.makedirs(a.out, exist_ok=True)
-    reqs, gens, md = [], [], ["# Generation prompts", ""]
-    for k, n in enumerate(notes):
+    bible = AG.load_bible(a.bible or os.path.join(a.out, "character_bible.json"))
+    ap_path = a.approvals or os.path.join(a.out, "approvals.json")
+    approvals = json.load(open(ap_path)) if os.path.exists(ap_path) else {}
+    reqs, gens, md, blocked, uploads, log = [], [], ["# Generation prompts", ""], [], {}, {}
+    k = 0
+    for n in notes:
         r = by[n["file"]]
+        errs = AG.check_people(n, bible, approvals)
+        if errs:  # never animate an unapproved still or a person who did not agree
+            blocked.append((n["file"], errs))
+            continue
         ex = exif_facts(r["path"])
         tod = time_of_day(r, ex)
-        model = choose_model(r, a.premium, n)
+        persons = [bible[pid] for pid in n.get("who") or [] if pid in bible]
+        model = choose_model(r, a.premium, n, a.seed_lock)
         try:
-            prompt = compose_prompt(r, n, ex, tod)
+            prompt = compose_prompt(r, n, ex, tod, persons)
         except ValueError as e:
             raise SystemExit(str(e))
-        req = request_for(k, r, prompt, model, n.get("slot_seconds"))
+        still = approvals[n["file"]].get("still") or r["path"]
+        media = os.path.basename(still)
+        uploads[media] = os.path.abspath(still)
+        seed = persons[0]["seed"] if persons else None
+        req = request_for(k, r, prompt, model, n.get("slot_seconds"), media=media, seed=seed)
         reqs.append(req)
+        level = approvals[n["file"]].get("level", "none")
         reason = f"{r['role']} shot; {MODELS[model]['why']}"
         gens.append({"index": k, "file": r["file"], "model": model, "duration": req["params"]["duration"],
                      "reason": reason})
-        md += [f"## #{k} `{r['file']}` → `{model}` ({req['params']['duration']} s, 1080p)", "", f"_{reason}_", "",
-               "```", prompt, "```", f"{len(prompt)} characters", ""]
+        log[str(k)] = {"file": r["file"], "still": still, "model": model, "prompt": prompt, "level": level,
+                       "persons": [p["label"] for p in persons],
+                       "seed": seed if MODELS[model].get("seed") else "n/a (this model has no seed parameter)",
+                       "attempts": [], "status": "planned"}
+        md += [f"## #{k} `{r['file']}` (approved still `{media}`, level {level}) → `{model}` "
+               f"({req['params']['duration']} s, 1080p)", "", f"_{reason}_", "", "```", prompt, "```",
+               f"{len(prompt)} characters", ""]
+        k += 1
+    if blocked:
+        md += ["## Blocked (not animated: they use the approved still with parallax / Ken Burns instead)", ""]
+        md += [f"- `{f}`: " + "; ".join(e) for f, e in blocked]
     if a.bridges:  # optional photo-to-photo transitions between consecutive key photos
         keys = [n for n in notes if by[n["file"]]["role"] in KEY_ROLES]
         for x, y in zip(keys, keys[1:]):
@@ -433,19 +471,37 @@ def cmd_write(a):
                  f"on the last photo: {x['subject']} transforms through a natural camera movement (no morphing of "
                  f"people) into {y['subject']}. Smooth gimbal motion, consistent light, real physics, 1080p. Avoid: "
                  f"morphing faces, warped bodies, new people, text, scene cuts.")[:PROMPT_LIMIT]
+            if x["file"] not in approvals or y["file"] not in approvals:
+                continue
             reqs.append(request_for(k, rx, p, "seedance_2_5", 3.0, end_file=y["file"]))
             gens.append({"index": k, "file": f"{x['file']} → {y['file']}", "model": "seedance_2_5",
                          "duration": reqs[-1]["params"]["duration"], "reason": "bridge transition between two key photos"})
             md += [f"## #{k} bridge `{x['file']}` → `{y['file']}`", "", "```", p, "```", ""]
     ups = upscale_list(items, plan, a.max_upscales)
+    for q in reqs:  # bridges reference original files
+        for m_ in q["params"]["medias"]:
+            nm = re.sub(r"^\{\{media:|\}\}$", "", m_["value"])
+            uploads.setdefault(nm, by[nm]["path"] if nm in by else nm)
+    people_req = [int(i) for i, e in log.items() if e["persons"]]
+    test_first = people_req[0] if people_req else (0 if reqs else None)
     json.dump({"requests": reqs, "upscales": ups, "models": {m: MODELS[m]["why"] for m in {g["model"] for g in gens}},
-               "uploads": sorted({re.sub(r"^\{\{media:|\}\}$", "", m["value"]) for q in reqs for m in q["params"]["medias"]})},
+               "uploads": [{"name": k_, "path": v} for k_, v in sorted(uploads.items())],
+               "test_first": test_first, "blocked": [{"file": f, "reasons": e} for f, e in blocked]},
               open(os.path.join(a.out, "generation_plan.json"), "w"), indent=1)
+    log_path = os.path.join(a.out, "animation_log.json")
+    old = json.load(open(log_path)) if os.path.exists(log_path) else {}
+    for i, e in log.items():  # keep attempts already made for the same shot
+        if i in old and old[i].get("file") == e["file"]:
+            e["attempts"], e["status"] = old[i].get("attempts", []), old[i].get("status", "planned")
+    json.dump(log, open(log_path, "w"), indent=1)
     open(os.path.join(a.out, "prompts.md"), "w").write("\n".join(md) + "\n")
     open(os.path.join(a.out, "screenplay.md"), "w").write(
         screenplay(items, plan, a.concept, a.place, a.sentence, gens, ups))
-    print(f"wrote {a.out}/screenplay.md, prompts.md, generation_plan.json: {len(reqs)} generation requests, "
+    print(f"wrote {a.out}/screenplay.md, prompts.md, generation_plan.json, animation_log.json: {len(reqs)} generation "
+          f"requests ({'test first: #' + str(test_first) if test_first is not None else 'none'}), {len(blocked)} blocked, "
           f"{len(ups)} upscales")
+    for f, e in blocked:
+        print(f"  BLOCKED {f}: " + "; ".join(e))
 
 
 def cmd_fill(a):
@@ -469,15 +525,24 @@ def cmd_fill(a):
 def cmd_merge(a):
     data = json.load(open(a.casting))
     items = data["items"]
-    plan = json.load(open(os.path.join(os.path.dirname(os.path.abspath(a.results)), "generation_plan.json")))
+    story = os.path.dirname(os.path.abspath(a.results))
+    plan = json.load(open(os.path.join(story, "generation_plan.json")))
+    log_path = os.path.join(story, "animation_log.json")
+    log = json.load(open(log_path)) if os.path.exists(log_path) else None
     results = json.load(open(a.results))  # {"0": "/path/gen_000.mp4", ...}
     by = {r["file"]: r for r in items}
     added = 0
     for q in plan["requests"]:
         path = results.get(str(q["index"]))
+        entry = (log or {}).get(str(q["index"]))
+        if entry is not None:  # quality gate decides: only accepted clips enter the edit
+            if entry.get("status") != "accepted":
+                print(f"skip #{q['index']}: gate status '{entry.get('status')}' (needs a score >= {AG.PASS_SCORE})")
+                continue
+            path = entry.get("accepted_video") or path
         if not path or not os.path.exists(path):
             continue
-        src = re.sub(r"^\{\{media:|\}\}$", "", q["params"]["medias"][0]["value"])
+        src = (entry or {}).get("file") or re.sub(r"^\{\{media:|\}\}$", "", q["params"]["medias"][0]["value"])
         base = by.get(src)
         if not base:
             continue
@@ -489,7 +554,8 @@ def cmd_merge(a):
             print(f"skip {name}: already merged")
             continue
         new.update({"file": name, "path": os.path.abspath(path), "type": "video", "duration": round(dur, 2),
-                    "best_t": 0.4, "peak_motion_t": min(1.0, dur / 2), "tags": sorted(set(base["tags"]) | {"generated"}),
+                    "best_t": (entry or {}).get("best_t", 0.4), "peak_motion_t": (entry or {}).get("best_t", min(1.0, dur / 2)),
+                    "tags": sorted(set(base["tags"]) | {"generated"}),
                     "why": [f"AI-animated from {src} ({q['params']['model']})"] + base.get("why", []),
                     "generated_from": src, "move_dir": base.get("move_dir", "static")})
         if base["role"] in KEY_ROLES and len(q["params"]["medias"]) == 1:
@@ -501,6 +567,72 @@ def cmd_merge(a):
         added += 1
     json.dump(data, open(a.casting, "w"), indent=1)
     print(f"merged {added} generated clips into {a.casting}")
+
+
+def cmd_bible_init(a):
+    os.makedirs(os.path.dirname(os.path.abspath(a.bible)), exist_ok=True)
+    people = AG.bible_init(a.names.split(","), a.bible)
+    print(f"{a.bible}: " + ", ".join(f"{p['id']} = {p['label']}" for p in people) +
+          " -> fill consent and level ONLY from the user's answers")
+
+
+def cmd_approve(a):
+    """Record the user's approval of an (enhanced) still. Run only after the user said yes in the conversation."""
+    if a.level not in AG.LEVELS:
+        raise SystemExit(f"level must be one of {list(AG.LEVELS)}")
+    if not os.path.exists(a.still):
+        raise SystemExit(f"no such still: {a.still}")
+    ap_path = os.path.join(a.out, "approvals.json")
+    ap = json.load(open(ap_path)) if os.path.exists(ap_path) else {}
+    ap[a.file] = {"approved": True, "still": os.path.abspath(a.still), "level": a.level, "how": a.how,
+                  "date": datetime.date.today().isoformat()}
+    json.dump(ap, open(ap_path, "w"), indent=1)
+    print(f"approved {a.file} -> {a.still} ({a.level})")
+
+
+def cmd_gate(a):
+    log_path = os.path.join(a.out, "animation_log.json")
+    log = json.load(open(log_path))
+    e = log[str(a.index)]
+    attempt = len(e["attempts"]) + 1
+    if attempt > AG.MAX_ATTEMPTS:
+        raise SystemExit(f"#{a.index} already used {AG.MAX_ATTEMPTS} attempts: use the approved still with parallax")
+    m = AG.gate(a.video, e["still"], os.path.join(a.out, "gate"), f"{a.index:02d}_try{attempt}")
+    e["attempts"].append({"attempt": attempt, "video": os.path.abspath(a.video), **m, "score": None})
+    e["status"] = "awaiting_score"
+    json.dump(log, open(log_path, "w"), indent=1)
+    print(f"#{a.index} attempt {attempt}: open {m['sheet']} and score 1-10 (identity, skin tone, flicker, eyes, teeth, "
+          f"hands, hairline, clothing, natural enhancement)")
+    for fl in m["auto_flags"]:
+        print(f"  AUTO FLAG: {fl}")
+
+
+def cmd_score(a):
+    log_path = os.path.join(a.out, "animation_log.json")
+    log = json.load(open(log_path))
+    e = log[str(a.index)]
+    if not e["attempts"] or e["attempts"][-1]["score"] is not None:
+        raise SystemExit("run gate on the new clip first")
+    att = e["attempts"][-1]
+    if att["auto_flags"] and a.score >= AG.PASS_SCORE and not a.override:
+        raise SystemExit("automatic flags are open: " + "; ".join(att["auto_flags"]) +
+                         " -> score below 9, or pass --override with a reason after checking the frames yourself")
+    att.update({"score": a.score, "notes": a.notes, "best_t": a.best_t, "override": a.override})
+    d = AG.decide(a.score, att["attempt"])
+    e["status"] = {"accept": "accepted", "regenerate": "regenerate", "fallback_still": "fallback_still"}[d]
+    if d == "accept":
+        e["accepted_video"], e["best_t"] = att["video"], a.best_t
+    json.dump(log, open(log_path, "w"), indent=1)
+    msg = {"accept": f"accepted (best frame at {a.best_t}s: use it as the hold / thumbnail)",
+           "regenerate": f"regenerate: refine the prompt with what failed ({a.notes or 'say what failed'}), attempt "
+                         f"{att['attempt'] + 1} of {AG.MAX_ATTEMPTS}",
+           "fallback_still": "failed 3 times: use the approved still with a parallax or Ken Burns move instead"}[d]
+    print(f"#{a.index}: score {a.score} -> {msg}")
+
+
+def cmd_lastframe(a):
+    AG.last_frame(a.video, a.out_image)
+    print(f"last frame -> {a.out_image} (upload it as the start_image of the next clip of the same person)")
 
 
 def main():
@@ -521,6 +653,32 @@ def main():
     w.add_argument("--bridges", action="store_true", help="add photo-to-photo transition generations")
     w.add_argument("--max-upscales", type=int, default=12, help="cap on planned upscales (cost control)")
     w.add_argument("--aspect", choices=["9:16", "16:9"], default="9:16", help="platform aspect ratio")
+    w.add_argument("--bible", help="character_bible.json (default <out>/character_bible.json)")
+    w.add_argument("--approvals", help="approvals.json (default <out>/approvals.json)")
+    w.add_argument("--seed-lock", action="store_true", help="people clips on a model with a seed (magi_2)")
+    b = sub.add_parser("bible-init")
+    b.add_argument("--bible", default="story/character_bible.json")
+    b.add_argument("--names", required=True, help="comma-separated names the user gave")
+    v = sub.add_parser("approve")
+    v.add_argument("--out", default="story")
+    v.add_argument("--file", required=True, help="original photo name in the casting")
+    v.add_argument("--still", required=True, help="the enhanced (or original) still the user approved")
+    v.add_argument("--level", required=True, help="none | natural | polished")
+    v.add_argument("--how", default="approved by the user in the conversation")
+    g = sub.add_parser("gate")
+    g.add_argument("--out", default="story")
+    g.add_argument("--index", type=int, required=True)
+    g.add_argument("--video", required=True)
+    sc = sub.add_parser("score")
+    sc.add_argument("--out", default="story")
+    sc.add_argument("--index", type=int, required=True)
+    sc.add_argument("--score", type=float, required=True)
+    sc.add_argument("--best-t", type=float, default=0.4, help="best expression / posture moment (s)")
+    sc.add_argument("--notes", default="")
+    sc.add_argument("--override", default="", help="reason, if you scored >= 9 despite an automatic flag")
+    lf = sub.add_parser("lastframe")
+    lf.add_argument("--video", required=True)
+    lf.add_argument("--out-image", required=True)
     f = sub.add_parser("fill")
     f.add_argument("--out", default="story")
     f.add_argument("--media-ids", required=True, help='JSON {"IMG_001.jpg": "<media uuid>", ...}')
@@ -528,7 +686,8 @@ def main():
     m.add_argument("--casting", required=True)
     m.add_argument("--results", required=True, help='JSON {"<index>": "/path/downloaded.mp4", ...} in the story dir')
     a = ap.parse_args()
-    {"draft": cmd_draft, "write": cmd_write, "fill": cmd_fill, "merge": cmd_merge}[a.cmd](a)
+    {"draft": cmd_draft, "write": cmd_write, "fill": cmd_fill, "merge": cmd_merge, "bible-init": cmd_bible_init,
+     "approve": cmd_approve, "gate": cmd_gate, "score": cmd_score, "lastframe": cmd_lastframe}[a.cmd](a)
 
 
 if __name__ == "__main__":

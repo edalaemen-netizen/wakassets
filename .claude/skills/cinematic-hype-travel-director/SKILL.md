@@ -117,8 +117,10 @@ Master at **−14 LUFS integrated, −1 dBTP**.
 python3 scripts/story_director.py draft --casting casting/casting.json --plan film.plan.json --out story
 #  -> open EVERY listed photo, fill story/vision_notes.json (subject, wardrobe, action, people count, setting, motion, keep)
 python3 scripts/story_director.py write --casting casting/casting.json --plan film.plan.json --notes story/vision_notes.json \
-   --out story --aspect 9:16|16:9 --place "<place>" --sentence "<logline>"
+   --out story --aspect 9:16|16:9 --place "<place>" --sentence "<logline>" [--seed-lock]
 ```
+People photos also need `who` in the vision notes (Character Bible IDs, **as the user confirmed them**), and every photo
+needs an approved still (see LOOK ENHANCEMENT below). Anything else is blocked, with the reason.
 - **A. Animate the user's own photos** (the photo is the first frame) when the plan holds a photo for 0.8 s or more.
   - Faces go to Hailuo or Higgsfield image-to-video.
   - Scenes go to Blender 2.5D parallax first [FREE], with AI animation as an upgrade.
@@ -136,6 +138,56 @@ python3 scripts/story_director.py write --casting casting/casting.json --plan fi
   3. `generate_video_batch` → `jobs_wait` → download.
   4. `story_director.py merge`.
   5. Check faces and hands frame by frame.
+
+### LOOK ENHANCEMENT (stills, before anything is animated; universal, works for any person)
+- **Consent first.** Each person chooses whether they appear, are enhanced, or are animated, and at which level.
+  Record it in the Character Bible: `story_director.py bible-init --names "..."` then fill consent and level **only
+  from the user's answers**.
+- **Levels** (`animation_guard.LEVELS`). Nothing ever reshapes a face or a body.
+  - `none`: the original photo.
+  - `natural`: exposure, white balance, colour, straighten and denoise only. Tools: Adobe `image_apply_auto_tone` / `image_apply_adjustments` [FREE], or Photopea / GIMP [FREE].
+  - `polished`: natural, plus healing temporary blemishes, softening under-eye shadows by up to 20 % and tidying stray hairs. **Pores, freckles, lines, moles,
+    scars, skin tone, undertone and body shape stay.**
+- **Show before/after and get approval.** Then record it with
+  `story_director.py approve --file IMG.jpg --still IMG_approved.jpg --level natural`. Run this only after the user said yes.
+- **Appearance block** for each person, written from the approved still: visible traits only (hair, facial hair, skin tone and
+  undertone as seen, build, clothing). Never infer ethnicity or anything that isn't visible. Prompts use the label
+  ("Person A"). **Real names never leave the user's machine.**
+
+#### ANIMATED PART: look enhancement applied to animation and generated video
+1. **Enhance before animating.** Only an **approved** still is animated (`write` blocks everything else with the reason). The
+   clip keeps the same face, skin tone, hair and body as that still, with no drift.
+2. **Moving-image rules.**
+   - The same enhancement level in every frame: no flicker, no skin-smoothing pulses, no change in eye or teeth brightness.
+   - Pores, freckles and lines stay visible in motion.
+   - Real skin tone and undertone are kept through every light change, and skin is graded the same from shot to shot.
+   - Hair, clothes and accessories move naturally.
+   - Natural blinks, micro-expressions and asymmetry: no mask faces, no uncanny smiles.
+3. **Mandatory prompt blocks.** Every image-to-video prompt with people includes them verbatim:
+   - **Positive:** "same person as the reference, identical face, skin tone, hair and clothing, natural skin texture, natural blink, subtle
+     micro-movements, realistic motion, consistent lighting, slow motivated camera movement"
+   - **Negative:** "face morphing, identity drift, plastic skin, over-smoothed skin, flickering skin tone, changing eye color, warped
+     hands, extra fingers, melting hair, cartoon, CGI look, stretched face"
+4. **Flattering motion** (`animation_guard.FLATTER`). Use slow push-ins, gentle parallax, a soft orbit or subtle handheld. No fast zooms near
+   faces, and no wide-angle distortion. The best expression frame becomes the hold or thumbnail (`score --best-t`).
+5. **Consistency across clips.**
+   - For every clip of the same person, use the same approved still, Character Bible block and level.
+   - The same **seed** where the model has one (`--seed-lock` routes people to `magi_2`; Seedance, Hailuo and Cinema Studio have no seed, and the log says so).
+   - Chain clips with `story_director.py lastframe`: the last frame of one clip becomes the next clip's start image.
+   - Match grain, grade and frame rate to the real footage in post.
+6. **Quality gate** for every clip:
+   - `story_director.py gate --index N --video clip.mp4` puts the approved still next to the START, MIDDLE and END frames, plus
+     automatic flags (face count, skin-chroma drift, luma flicker).
+   - Open the sheet and check identity, skin, eyes, teeth, hands, hairline, clothing, and that the enhancement looks natural.
+   - Record the score with `score --index N --score X` (1–10).
+   - Below **9**, regenerate with a refined prompt, up to **3 attempts**. After that, fall back to the approved still with parallax or a Ken Burns move.
+   - A score of 9 or more is refused while automatic flags are open, unless you checked the frames yourself and pass `--override "<reason>"`. A flag can be a false
+     alarm (a turtle's shell read as a face).
+   - Only accepted clips are merged.
+7. **Consent and cost.**
+   - Animate or enhance only people who agreed, at their chosen level.
+   - Generate the **test clip first** (`generation_plan.json → test_first`), show its before/after, then show the credit estimate for the full batch and wait for approval.
+   - Every animated shot is logged (prompt, model, seed, level, attempts, score) in `animation_log.json` and in the licensing and credits sheet.
 
 ### 9. DELIVERABLES
 ```bash

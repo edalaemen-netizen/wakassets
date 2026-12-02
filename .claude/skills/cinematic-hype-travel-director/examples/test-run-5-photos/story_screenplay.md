@@ -2,7 +2,7 @@
 
 **One sentence:** five moments that made us skip the resorts and live the island like locals
 **Concept:** countdown
-**Footage:** 5 photos, 0 videos; 5 photos will be brought to life with AI; 5 files will be upscaled.
+**Footage:** 5 photos, 0 videos; 3 photos will be brought to life with AI; 5 files will be upscaled.
 
 **Music:** 123.0 BPM, the drop at 5.97 s, length 20.0 s.
 
@@ -35,10 +35,8 @@
 ## AI-generated shots (Higgsfield, photo → video)
 
 - #0 `IMG_016.jpg` → seedance_2_5, 4 s: hero_place shot; default photo-to-video, 1080p, 4-30 s, start/end frames, strong scene and camera motion
-- #1 `IMG_007.jpg` → minimax_hailuo, 6 s: hook shot; natural physics and facial emotion: best for people and faces
-- #2 `IMG_011.jpg` → minimax_hailuo, 6 s: finale shot; natural physics and facial emotion: best for people and faces
-- #3 `IMG_006.jpg` → seedance_2_5, 4 s: hero_ocean shot; default photo-to-video, 1080p, 4-30 s, start/end frames, strong scene and camera motion
-- #4 `IMG_005.jpg` → seedance_2_5, 4 s: drop shot; default photo-to-video, 1080p, 4-30 s, start/end frames, strong scene and camera motion
+- #1 `IMG_006.jpg` → seedance_2_5, 4 s: hero_ocean shot; default photo-to-video, 1080p, 4-30 s, start/end frames, strong scene and camera motion
+- #2 `IMG_005.jpg` → seedance_2_5, 4 s: drop shot; default photo-to-video, 1080p, 4-30 s, start/end frames, strong scene and camera motion
 
 ## Upscales
 

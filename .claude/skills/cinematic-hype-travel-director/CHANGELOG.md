@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-12-02 (b): Look enhancement + animated part
+**Audit:**
+- The "ANIMATED PART" depended on a LOOK ENHANCEMENT section and a Character Bible, and neither existed.
+- Stills could be animated without any approval.
+- There was no consent per person and no enhancement levels.
+- Prompts with people used generic identity text, not the required verbatim positive and negative blocks.
+- The hook and drop camera moves ("quick push-in toward the face", "energetic handheld") contradicted "no fast zooms near faces".
+- There was no seed handling, no clip chaining, no frame-by-frame gate and no animation log.
+
+**Added:**
+- `scripts/animation_guard.py`:
+  - the verbatim positive and negative blocks;
+  - enhancement levels `none` / `natural` / `polished`, which never reshape anyone;
+  - flattering camera moves;
+  - a Character Bible with neutral labels, so names never go into prompts;
+  - consent, approval and identification checks;
+  - the quality gate: approved still vs start, middle and end frames, plus face count, skin-chroma drift and flicker flags, and a 1–10 score;
+  - the 9 or more / 3 attempts / still-fallback rule;
+  - last-frame chaining.
+- `story_director.py`:
+  - new commands `bible-init`, `approve`, `gate`, `score` and `lastframe`;
+  - `write` blocks unapproved, unconsented or unidentified people, uploads the **approved** still, marks the test clip to run first and starts `animation_log.json`;
+  - `--seed-lock` routes people to `magi_2`, the one model here with a seed;
+  - `merge` only accepts clips that passed the gate, and uses their best frame;
+  - the prompt limit is now 1,500 characters, because of the mandatory blocks.
+- `production_pack.py`: blocked shots and their reasons, plus an animated-shots log (model, seed, level, attempts, score, status, full prompts) in the
+  licensing and credits sheet.
+- `selftest.py`: a new section 8 covering consent, approval and identification blocks, the verbatim blocks, no names in prompts, the
+  enhancement-consistency line, flattering camera moves, seeds only where supported, gate decisions, the gate sheet and the last frame.
+
+**Known limits:**
+- The face detector can raise false flags (a turtle shell read as a face). Flags support Claude's visual score; they don't replace it.
+- Seedance, Hailuo and Cinema Studio have no seed in the catalog, so their consistency relies on the same still, the same block and chaining.
+
 ## 2026-12-02: "Cinematic Hype Travel Film Director" upgrade
 
 ### Audit of the previous skill (`pulse-travel-edit`)

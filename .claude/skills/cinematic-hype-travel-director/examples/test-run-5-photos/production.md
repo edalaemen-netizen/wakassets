@@ -46,7 +46,7 @@ The hook must land inside 2 s: see the QA sheet.
 
 Preference: free before paid, local before cloud, real footage before generated. Paid steps run only after you approve the estimated credits.
 
-- Shots: 34; shots needing a PAID tool: 0; animated photos planned: 5; missing shots to generate: 1; upscales: 5
+- Shots: 34; shots needing a PAID tool: 0; animated photos planned: 3; missing shots to generate: 1; upscales: 5
 - Available here: FFmpeg (local), Higgsfield and Adobe (connected). Not installed in this session: Blender, DaVinci Resolve, CapCut, Upscayl, Whisper, ComfyUI. For those, the build sheets give manual steps.
 
 ## 5. Workflow order

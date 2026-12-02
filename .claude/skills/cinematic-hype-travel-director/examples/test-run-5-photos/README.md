@@ -16,5 +16,15 @@ brief (`brief.json`: trip name, platform, length, logline). **Nothing paid ran. 
 | 9. Deliverables | All files in this folder, plus 2 Blender parallax scripts (plate and turtle; faces are animated instead) |
 | QA | Hook ✔, pacing ✔, colour match ✔, platform ✔. **Repetition WARN** (5 photos fill 20 s, ×21 reuse). **Licensing FAIL**: the music licence is unverified, so swap it or confirm it. Weakest shots: all 5 are 720p (upscale), the hammock photo is held 2.5 s (animate it) |
 
+## Look enhancement + animation guard (added in the second upgrade)
+| Step | Result |
+|---|---|
+| Consent and identification | The 2 photos with people (IMG_007, IMG_011) show **strangers from the reel**: nobody is identified and no consent is recorded, so both are **BLOCKED** with reasons. They use the still with a parallax or Ken Burns move instead |
+| Approval | The 3 people-free stills (plate, turtle, fish) were approved at level `none`. Their approval is marked **"SIMULATED FOR THIS TEST - not a real user approval"**, because only the user can approve |
+| Plan | 3 image-to-video requests built from the approved stills; test clip first = #0; seeds logged as "n/a" (Seedance has no seed) |
+| Quality gate demo | Fed a deliberately **wrong** real clip (a manta ray, `VID_012`) for the turtle still → sheet `gate_IMG_006_try1.jpg`; Claude's score **1/10** → "regenerate, attempt 2 of 3". Re-scoring without a new clip was refused. The face-count flag was a false alarm (the turtle shell was read as a face): flags support the visual score, they don't replace it |
+| Log | `animation_log.json`, plus the "Animated shots log" in `licensing.md` (model, seed, level, attempts, score, status, prompts) |
+| People prompt | `illustration_people_prompt.md`: what a prompt with the verbatim positive and negative blocks and "Person A" (never a name) looks like. **Illustration only** |
+
 **What a real run needs from the user:** the music mood and track (with its licence), the people's names and consent,
 and more assets (25+). Or approve the paid animations and the missing B-roll after seeing the credit estimate.

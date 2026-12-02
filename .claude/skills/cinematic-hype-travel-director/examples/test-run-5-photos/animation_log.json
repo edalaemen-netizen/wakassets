@@ -1,0 +1,62 @@
+{
+ "0": {
+  "file": "IMG_016.jpg",
+  "still": "photos/IMG_016.jpg",
+  "model": "seedance_2_5",
+  "prompt": "Photorealistic travel footage, one continuous shot starting exactly on the provided photo. Top-down view of a round hand-painted plate with a swirling green, orange, yellow and blue design around a stylised face, lying on a table among small painted canvases in dappled shade. Motion: dappled sunlight and leaf shadows drift slowly across the painted plate and canvases. Camera: slow lateral dolly from left to right with slight parallax between foreground and background; shot on smartphone main camera, 24mm-equivalent lens, same perspective and depth of field as the photo, natural motion blur. Must stay unchanged: the exact painted pattern and colours of the plate. Light: natural daylight exactly as in the photo; keep the photo's light direction, colour temperature and exposure. Environment: leaves and light shift gently in the breeze. Match the photo's colours and grain; 1080p, sharp, real-world physics. Mood: artsy, local, sunny. Avoid: morphing, warped faces or hands, extra limbs, new people or objects, flicker, text, scene cuts, CGI look.",
+  "level": "none",
+  "persons": [],
+  "seed": "n/a (this model has no seed parameter)",
+  "attempts": [],
+  "status": "planned"
+ },
+ "1": {
+  "file": "IMG_006.jpg",
+  "still": "photos/IMG_006.jpg",
+  "model": "seedance_2_5",
+  "prompt": "Photorealistic travel footage, one continuous shot starting exactly on the provided photo. A green sea turtle resting under a coral overhang on the sandy reef floor, seen from above. Action: the turtle slowly lifts its head and makes one gentle flipper stroke, subtle and natural. Motion: slow natural turtle movement, sand particles drifting, soft caustic light rippling on the shell. Camera: very slow push-in, almost still, letting the water do the moving; shot on action camera in an underwater housing, wide lens, same perspective and depth of field as the photo, natural motion blur. Must stay unchanged: the shell pattern and the coral shapes. Light: underwater light: sun rays from the surface, moving caustics, blue-green falloff with depth; keep the photo's light direction, colour temperature and exposure. Environment: suspended particles drift slowly, small bubbles rise, sun rays shimmer through the water. Match the photo's colours and grain; 1080p, sharp, real-world physics. Mood: calm, intimate. Avoid: morphing, warped faces or hands, extra limbs, new people or objects, flicker, text, scene cuts, CGI look.",
+  "level": "none",
+  "persons": [],
+  "seed": "n/a (this model has no seed parameter)",
+  "attempts": [
+   {
+    "attempt": 1,
+    "video": "(stand-in) VID_012.mp4",
+    "sheet": "gate_IMG_006_try1.jpg",
+    "frames": [
+     "start",
+     "middle",
+     "end"
+    ],
+    "faces": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "skin_drift": null,
+    "flicker": 4.267,
+    "auto_flags": [
+     "face count changes [1, 0, 0, 0] (identity drift, a face lost or an extra face)",
+     "luma flicker 4.27 (enhancement or exposure pulsing)"
+    ],
+    "score": 1.0,
+    "notes": "wrong subject: a manta ray instead of the approved turtle; does not start on the approved still (test stand-in clip)",
+    "best_t": 0.4,
+    "override": ""
+   }
+  ],
+  "status": "regenerate"
+ },
+ "2": {
+  "file": "IMG_005.jpg",
+  "still": "photos/IMG_005.jpg",
+  "model": "seedance_2_5",
+  "prompt": "Photorealistic travel footage, one continuous shot starting exactly on the provided photo. A dense school of blue-and-yellow tropical fish filling the whole frame underwater. Motion: the whole school flows diagonally in unison and parts slightly, scales glinting. Camera: energetic handheld follow of the action, natural shake, the camera reacting to the movement; shot on action camera in an underwater housing, wide lens, same perspective and depth of field as the photo, natural motion blur. Must stay unchanged: the fish colours and density. Light: underwater light: sun rays from the surface, moving caustics, blue-green falloff with depth; keep the photo's light direction, colour temperature and exposure. Environment: suspended particles drift slowly, small bubbles rise, sun rays shimmer through the water. Match the photo's colours and grain; 1080p, sharp, real-world physics. Mood: immersive, electric. Avoid: morphing, warped faces or hands, extra limbs, new people or objects, flicker, text, scene cuts, CGI look.",
+  "level": "none",
+  "persons": [],
+  "seed": "n/a (this model has no seed parameter)",
+  "attempts": [],
+  "status": "planned"
+ }
+}

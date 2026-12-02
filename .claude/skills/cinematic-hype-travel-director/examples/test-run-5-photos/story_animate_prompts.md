@@ -1,6 +1,6 @@
 # Generation prompts
 
-## #0 `IMG_016.jpg` → `seedance_2_5` (4 s, 1080p)
+## #0 `IMG_016.jpg` (approved still `IMG_016.jpg`, level none) → `seedance_2_5` (4 s, 1080p)
 
 _hero_place shot; default photo-to-video, 1080p, 4-30 s, start/end frames, strong scene and camera motion_
 
@@ -9,25 +9,7 @@ Photorealistic travel footage, one continuous shot starting exactly on the provi
 ```
 1055 characters
 
-## #1 `IMG_007.jpg` → `minimax_hailuo` (6 s, 1080p)
-
-_hook shot; natural physics and facial emotion: best for people and faces_
-
-```
-Photorealistic travel footage, one continuous shot starting exactly on the provided photo. Close-up selfie of a man with long wet dark hair and a beard, shirtless, chest-deep in turquoise shallow sea, an orange kayak edge on the right, wearing nothing on top, wet hair. Action: laughing and shouting with his mouth wide open, fist raised in celebration, energetic but physically real. Motion: he keeps laughing, pumps his fist once and shakes water droplets from his hair. Keep the same person, identical face, identity, body, hair, clothes and accessories; true-to-photo skin tone and texture with pores, natural blinking and micro-expressions, no beautification. Camera: quick, playful handheld push-in toward the face; shot on smartphone main camera, 24mm-equivalent lens, same perspective and depth of field as the photo, natural motion blur. Must stay unchanged: his face, beard and hair exactly as in the photo. Light: natural daylight exactly as in the photo; keep the photo's light direction, colour temperature and exposure. Avoid: morphing, warped faces or hands, extra limbs, new people or objects, flicker, text, scene cuts, CGI look.
-```
-1146 characters
-
-## #2 `IMG_011.jpg` → `minimax_hailuo` (6 s, 1080p)
-
-_finale shot; natural physics and facial emotion: best for people and faces_
-
-```
-Photorealistic travel footage, one continuous shot starting exactly on the provided photo. A man lying relaxed in a rope hammock strung over clear turquoise shallow water beside a wooden boat mast, an island with trees on the left, wearing white button shirt, light blue shorts, cap and sunglasses. Action: lying back in the hammock holding a small camera, looking toward the lens, subtle and natural. Motion: the hammock sways gently, he turns his head toward the camera and smiles. Keep the same person, identical face, identity, body, hair, clothes and accessories; true-to-photo skin tone and texture with pores, natural blinking and micro-expressions, no beautification. Camera: slow pull-back and slight rise so the whole group stays in frame; shot on smartphone main camera, 24mm-equivalent lens, same perspective and depth of field as the photo, natural motion blur. Must stay unchanged: the hammock ropes, the mast and the island shape. Environment: realistic water motion with small waves, moving reflections and droplets. Avoid: morphing, warped faces or hands, extra limbs, new people or objects, flicker, text, scene cuts, CGI look.
-```
-1145 characters
-
-## #3 `IMG_006.jpg` → `seedance_2_5` (4 s, 1080p)
+## #1 `IMG_006.jpg` (approved still `IMG_006.jpg`, level none) → `seedance_2_5` (4 s, 1080p)
 
 _hero_ocean shot; default photo-to-video, 1080p, 4-30 s, start/end frames, strong scene and camera motion_
 
@@ -36,7 +18,7 @@ Photorealistic travel footage, one continuous shot starting exactly on the provi
 ```
 1126 characters
 
-## #4 `IMG_005.jpg` → `seedance_2_5` (4 s, 1080p)
+## #2 `IMG_005.jpg` (approved still `IMG_005.jpg`, level none) → `seedance_2_5` (4 s, 1080p)
 
 _drop shot; default photo-to-video, 1080p, 4-30 s, start/end frames, strong scene and camera motion_
 
@@ -45,3 +27,7 @@ Photorealistic travel footage, one continuous shot starting exactly on the provi
 ```
 1026 characters
 
+## Blocked (not animated: they use the approved still with parallax / Ken Burns instead)
+
+- `IMG_007.jpg`: IMG_007.jpg: the source still is not approved (enhance → show → approve first); IMG_007.jpg: 1 people visible but only 0 identified in 'who' (ask the user who they are; unknown bystanders cannot be animated)
+- `IMG_011.jpg`: IMG_011.jpg: the source still is not approved (enhance → show → approve first); IMG_011.jpg: 1 people visible but only 0 identified in 'who' (ask the user who they are; unknown bystanders cannot be animated)

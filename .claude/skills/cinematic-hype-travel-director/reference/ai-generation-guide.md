@@ -20,12 +20,27 @@ indistinguishable from the real trip. That means the same people, the same place
 5. **Camera that matches the photo:** the EXIF camera, lens (35 mm equivalent) and aperture; the same perspective and depth of field;
    natural motion blur; a camera move chosen by the shot's role (see `ROLE_CAMERA`).
 6. **Light that matches the photo:** keep its direction, colour temperature and exposure. Time of day comes from EXIF.
-7. **Every prompt ends with an Avoid clause:** no morphing, no warped faces or hands, no extra limbs, no new people or objects,
-   no flicker, no text, no cuts, no CGI look. The composer refuses (never silently truncates) a prompt whose essentials are too long.
+7. **Every prompt ends with an Avoid clause.** With people, it is the user's negative block verbatim, plus no new people, no text and no cuts.
+   Without people: no morphing, no warped hands, no extra limbs, no flicker, no CGI look. The composer refuses (never silently
+   truncates) a prompt whose essentials run over 1,500 characters. Re-check each model's prompt limit with `models_explore get`.
 8. **1080p, 9:16, no generated audio.** The edit has its own sound design.
 9. **Spend only with consent.** Show the cost estimate, the number of clips and the total, and wait for the user's yes.
 10. **Be transparent.** Generated clips are tagged `generated` and the screenplay lists them. Suggest the platform's AI label
     for photorealistic generated footage.
+
+## People: look enhancement and animation guard (mandatory)
+Follow `SKILL.md` → LOOK ENHANCEMENT and ANIMATED PART:
+- consent, and the level each person chose;
+- enhance, show and **approve** the still before animating;
+- Character Bible labels instead of names;
+- the verbatim positive and negative blocks;
+- the same level in every frame, and flattering slow moves;
+- a test clip first;
+- the quality gate (a score of 9 or more, up to 3 attempts, otherwise the still with parallax);
+- every clip logged.
+
+`story_director.py write` enforces consent, approval and identification, and builds the blocks automatically
+(`scripts/animation_guard.py`).
 
 ## Prompt anatomy (what `compose_prompt` builds, in priority order)
 | # | Block | Example |

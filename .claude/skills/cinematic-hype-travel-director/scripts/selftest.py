@@ -237,7 +237,7 @@ def test_story_director(tmp):
     p = SD.compose_prompt(item, note, {}, "midday")
     ok(f"prompt within limit ({len(p)} chars)", len(p) <= SD.PROMPT_LIMIT)
     ok("prompt keeps identity + skin realism for people", "identical face" in p and "skin" in p)
-    ok("prompt ends with the Avoid clause", p.endswith("CGI look."))
+    ok("prompt ends with the Avoid clause", p.rsplit("Avoid:", 1)[-1].endswith("scene cuts.") or p.endswith("CGI look."))
     ok("empty wardrobe ('none') is skipped", "wearing none" not in p)
     turtle = dict(item, file="IMG_2.jpg", role="pause", tags=["people", "ocean"])
     p2 = SD.compose_prompt(turtle, dict(note, subject="A sea turtle under coral", people=0, setting="underwater",
@@ -318,6 +318,55 @@ def test_production_pack(tmp):
     ok("Blender parallax script is valid Python (1080x1920, 72 frames)", "RES_X, RES_Y = 1080, 1920" in bs and "72" in bs)
 
 
+def test_animation_guard(tmp):
+    print("8. look enhancement + animation guard (consent, approval, prompt blocks, quality gate)")
+    import animation_guard as AG
+    import story_director as SD
+    bpath = os.path.join(tmp, "bible.json")
+    people = AG.bible_init(["Lea Example", "Sam Example"], bpath)
+    bible = AG.load_bible(bpath)
+    ok("bible gives neutral labels", [p["label"] for p in people] == ["Person A", "Person B"])
+    note = {"file": "IMG_9.jpg", "people": 1, "who": ["P1"], "subject": "A woman laughing in shallow water",
+            "wardrobe": "a yellow swimsuit", "action": "she laughs", "motion": "she turns toward the lens",
+            "setting": "sea_surface", "keep": "her necklace"}
+    approvals = {}
+    errs = AG.check_people(note, bible, approvals)
+    ok("unapproved still is blocked", any("not approved" in e for e in errs))
+    ok("missing consent is blocked", any("not agreed" in e for e in errs))
+    ok("missing appearance block is blocked", any("appearance" in e for e in errs))
+    bible["P1"].update(consent_animate=True, enhancement_level="natural",
+                       appearance="woman, long dark curly hair, warm medium-brown skin with golden undertone")
+    approvals = {"IMG_9.jpg": {"approved": True, "still": "x.jpg", "level": "polished"}}
+    ok("still enhanced above the person's chosen level is blocked",
+       any("chose 'natural'" in e for e in AG.check_people(note, bible, approvals)))
+    approvals["IMG_9.jpg"]["level"] = "natural"
+    ok("consented + approved + described = allowed", AG.check_people(note, bible, approvals) == [])
+    ok("unidentified extra person is blocked", any("identified" in e for e in AG.check_people(
+        dict(note, people=2), bible, approvals)))
+    item = {"file": "IMG_9.jpg", "role": "hook", "tags": ["people", "ocean"], "faces": 1, "quality": 0.9}
+    p = SD.compose_prompt(item, note, {}, "midday", [bible["P1"]])
+    ok("positive block verbatim in the prompt", AG.POSITIVE in p.lower() or AG.POSITIVE[1:] in p)
+    ok("negative block verbatim in the prompt", AG.NEGATIVE in p)
+    ok("real names never sent in the prompt", "Lea" not in p and "Person A" in p)
+    ok("enhancement consistency stated", "Same enhancement level in every frame" in p)
+    ok("flattering camera (no fast zoom near faces)", "slow push-in" in p and "no wide-angle distortion" in p)
+    ok(f"people prompt within limit ({len(p)} chars)", len(p) <= SD.PROMPT_LIMIT)
+    ok("seed only on models that have one", "seed" not in SD.request_for(0, item, p, "minimax_hailuo", 2, seed=5)["params"]
+       and SD.request_for(0, item, p, "magi_2", 2, seed=5)["params"]["seed"] == 5)
+    ok("gate decisions: 9 accept, 8 regenerate, 8 on 3rd attempt falls back",
+       (AG.decide(9, 1), AG.decide(8.5, 1), AG.decide(8, 3)) == ("accept", "regenerate", "fallback_still"))
+    vid, still = os.path.join(tmp, "clip.mp4"), os.path.join(tmp, "still.png")  # tiny synthetic test assets
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=1.5",
+                    "-pix_fmt", "yuv420p", vid], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=0.1", "-frames:v", "1",
+                    still], check=True)
+    m = AG.gate(vid, still, os.path.join(tmp, "gate"), "t")
+    ok("gate writes a still|start|middle|end sheet with metrics",
+       os.path.exists(m["sheet"]) and len(m["frames"]) == 3 and "flicker" in m)
+    lf = AG.last_frame(vid, os.path.join(tmp, "last.jpg"))
+    ok("last frame extracted for clip chaining", os.path.exists(lf))
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="pulse_selftest_")
     try:
@@ -328,6 +377,7 @@ def main():
         test_planners(tmp)
         test_story_director(tmp)
         test_production_pack(tmp)
+        test_animation_guard(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{'ALL PASSED' if not FAIL else str(len(FAIL)) + ' FAILED: ' + ', '.join(FAIL[:10])}")
