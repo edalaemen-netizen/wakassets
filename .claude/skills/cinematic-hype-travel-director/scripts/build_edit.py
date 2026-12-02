@@ -475,6 +475,51 @@ def plan_day(music, pool, fps, length, rng):
     return P, drop, end_t
 
 
+TRANSITION_FX = ("whiteflash", "spin", "zoomthru", "leak", "glitch", "shutter", "colorfade")
+
+
+def enforce_transitions(P, palette, max_uses=3):
+    """Variety rule: no transition type more than `max_uses` times in a film, never 3 of the same in a row.
+    Over-used ones are swapped for the least-used allowed type of the direction's palette (cuts stay contiguous:
+    a removed white flash hands its frames to the next shot)."""
+    palette = [t for t in (palette or []) if t in TRANSITION_FX] or ["zoomthru", "spin", "leak", "glitch", "shutter",
+                                                                       "colorfade"]
+    counts, history, changed = {}, [], 0
+    i = 0
+    while i < len(P.segs):
+        s = P.segs[i]
+        t = "whiteflash" if s["kind"] == "whiteflash" else next((f for f in s["fx"] if f in TRANSITION_FX), None)
+        if not t:
+            i += 1
+            continue
+        bad = counts.get(t, 0) >= max_uses or (len(history) >= 2 and history[-1] == history[-2] == t)
+        if bad:
+            opts = [x for x in palette if x != "whiteflash" and counts.get(x, 0) < max_uses
+                    and not (len(history) >= 2 and history[-1] == history[-2] == x)]
+            new = min(opts, key=lambda x: (counts.get(x, 0), palette.index(x))) if opts else None
+            if t == "whiteflash" and i + 1 < len(P.segs) and P.segs[i + 1]["clip"] is not None:
+                # hand the white frames to the next shot, which carries the new transition (or none: a plain cut)
+                nxt = P.segs[i + 1]
+                nxt["t"], nxt["frames"] = s["t"], nxt["frames"] + s["frames"]
+                nxt["src"] = round(max(0.0, nxt["src"] - s["frames"] / P.fps * nxt.get("speed", 1.0)), 3)
+                nxt["fx"] = [f for f in nxt["fx"] if f not in TRANSITION_FX] + ([new] if new else [])
+                del P.segs[i]
+                changed += 1
+            elif t != "whiteflash":
+                s["fx"] = [f for f in s["fx"] if f not in TRANSITION_FX] + ([new] if new else [])
+                changed += 1
+            else:  # a white flash with nothing after it: leave it (end of film)
+                new = t
+            t = new
+            if not t:  # palette exhausted: it became a plain beat cut, which is not a transition type
+                i += 1
+                continue
+        counts[t] = counts.get(t, 0) + 1
+        history.append(t)
+        i += 1
+    return changed
+
+
 def run_story(name, music, pool, fps, length, rng, opts=None):
     """pulse/day engines, or any creative concept from concepts.py."""
     if name == "pulse":
@@ -557,6 +602,12 @@ def vf_for(seg, W, H, fps, grade_f, bug):
             y = int(i * H / 12 + H / 48)
             base += [f"drawbox=x={(rail - hole_w) // 2}:y={y}:w={hole_w}:h={hole_h}:color=0xEEEEEE:t=fill",
                      f"drawbox=x={W - rail + (rail - hole_w) // 2}:y={y}:w={hole_w}:h={hole_h}:color=0xEEEEEE:t=fill"]
+    if "glitch" in fx:  # 3-frame digital glitch: channel split + noise burst
+        base += ["rgbashift=rh=-18:bh=18:rv=6:enable='lt(n,3)'", "noise=alls=40:allf=t:enable='lt(n,3)'"]
+    if "shutter" in fx:  # camera-shutter flash: 1 white-ish frame, 1 dark frame
+        base += ["eq=brightness=0.5:enable='eq(n,0)'", "eq=brightness=-0.35:enable='eq(n,1)'"]
+    if "colorfade" in fx:  # crossfade through a colour (warm sand), 6 frames in
+        base.append(f"fade=t=in:s=0:n={max(2, min(n - 1, 6))}:color=0xE8C9A0")
     if "popflash" in fx:
         base.append("eq=brightness=0.35:enable='lt(n,2)'")
     k = max(2, min(n - 1, int(fps * 0.7)))
@@ -728,7 +779,7 @@ def main():
     ap.add_argument("--drop", type=float, help="drop time in the song (s); auto-detected if omitted")
     ap.add_argument("--bpm", type=float)
     ap.add_argument("--music-offset", type=float, default=0.0)
-    ap.add_argument("--grade", choices=["pulse", "day", "teal-orange", "natural", "none"], help="default: matches --story")
+    ap.add_argument("--grade", help="pulse | day | teal-orange | natural | none | any creative look in grading.LOOKS")
     ap.add_argument("--film", action="store_true", help="film texture: halation, grain, vignette")
     ap.add_argument("--hook-text", help="on-screen hook for the first ~2.8 s, e.g. 'Maldives is just for resorts?'")
     ap.add_argument("--title", help="location title on the opener, e.g. RASDHOO")
@@ -743,11 +794,20 @@ def main():
     ap.add_argument("--bug", help="small creator watermark text, e.g. @yourhandle")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--plan-only", action="store_true")
+    ap.add_argument("--direction", help="chosen.json from creative_engine.py pick: sets concept, grade, film, transitions")
     args = ap.parse_args()
+    direction = json.load(open(args.direction)) if args.direction else None
+    if direction:  # the chosen creative direction drives the engine, the look and the transition palette
+        b = direction["build"]
+        args.story = b["concept"] if b["concept"] in (["pulse", "day"] + list(concepts.CONCEPTS)) else args.story
+        args.grade = args.grade or b["grade"]
+        args.film = args.film or b.get("film", False)
     if args.no_grade:
         args.grade = "none"
     args.grade = args.grade or (args.story if args.story in ("pulse", "day")
                                 else concepts.CONCEPTS[args.story]["grade"])
+    if args.grade not in ("pulse", "day", "teal-orange", "natural", "none") and args.grade not in grading.LOOKS:
+        raise SystemExit(f"unknown grade {args.grade}")
     W, H = (int(x) for x in args.size.lower().split("x"))
     rng = random.Random(args.seed)
     music_path = args.music
@@ -763,6 +823,9 @@ def main():
     P, drop, end_t = run_story(args.story, music, pool, args.fps, args.length, rng,
                                {"hook_text": args.hook_text, "title": args.title, "count": args.count,
                                 "labels": not args.no_labels})
+    n_swapped = enforce_transitions(P, direction["build"]["transitions"] if direction else None)
+    if n_swapped:
+        print(f"variety rule: {n_swapped} over-used transitions swapped for the direction's palette")
     if args.story in concepts.CONCEPTS and concepts.CONCEPTS[args.story]["own_hook"]:
         args.hook_text = None  # this concept already placed the hook text itself (caption over its freeze/intro)
     print(f"story {args.story}: {music['bpm']} BPM, drop at {drop:.2f}s, length {end_t:.2f}s, "
@@ -771,7 +834,7 @@ def main():
                 "image": bool(s["clip"] and s["clip"]["image"]), "speed": s.get("speed", 1.0),
                 "clip": os.path.basename(s["clip"]["path"]) if s["clip"] else "WHITE", "src": s["src"]} for s in P.segs]
     plan_path = os.path.splitext(args.out)[0] + ".plan.json"
-    json.dump({"story": args.story, "bpm": music["bpm"], "drop": drop, "length": end_t,
+    json.dump({"story": args.story, "direction": (direction or {}).get("title"), "bpm": music["bpm"], "drop": drop, "length": end_t,
                "sfx": [[round(t, 3), n] for t, n in sorted(P.events)], "muffled": P.muffle, "filter_open": P.opening,
                "texts": [list(x) for x in P.texts], "gap": P.gap,
                "beats": [round(b, 3) for b in music["beats"] if b <= end_t + 1], "period": music["period"],

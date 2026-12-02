@@ -30,6 +30,65 @@ You turn the user's photos and clips into a finished cinematic hype travel film,
 7. **Honesty:** label AI-generated or animated shots in the deliverables, and recommend the platform's AI label.
 8. **Consent:** recognisable people need to agree to appear. Ask before publishing, and get a written release for commercial or sponsored use.
 
+## CREATIVE DIRECTION ENGINE (every project, before building)
+**Core rule:** never repeat the same film recipe.
+- Every project starts with **3 distinct directions (A, B, C)**. Each has a different story, rhythm, look and sound.
+- Each is summarised in **5 lines plus mood keywords**.
+- The user picks one, blends elements, or asks for 3 new ones.
+- Ask for trip details only if they are missing.
+
+```bash
+python3 scripts/creative_engine.py propose --casting casting/casting.json --place "<place>" --project "<trip name>" --out directions
+python3 scripts/creative_engine.py propose ... --exclude directions/directions.json        # 3 NEW ones
+python3 scripts/creative_engine.py pick --dirs directions/directions.json --choice B         # or:
+python3 scripts/creative_engine.py pick --dirs directions/directions.json --blend "story=A,look=B,sound=C,camera=A,rhythm=B,vfx=C"
+python3 scripts/build_edit.py ... --direction directions/chosen.json --plan-only            # engine, look, film, transition palette
+python3 scripts/creative_engine.py critique --chosen directions/chosen.json --plan film.plan.json --camera production/camera_plan.json
+```
+
+**The proposal format** (`directions.md`): "DIRECTION A / B / C". Each has:
+- a title and the story (logline structure, emotional curve, a hook within 2 s, the ending image, text or voiceover style);
+- a camera style (7 moves);
+- light and colour (time and quality of light, kelvin, contrast, grain, recipe, skin protection, a light arc);
+- the edit rhythm (cuts and transitions for its energy, shot durations);
+- 5 VFX ideas plus 1 surprise, and a sonic identity with its layers;
+- "why this works for your trip".
+
+It ends with **"My pick and why"** and the question: A, B, C, blend, or 3 new ones.
+
+**Menus** (data in `scripts/creative_engine.py`, looks in `scripts/grading.py`):
+- **Story (13):** hero's journey, dawn to night, a letter, countdown, mystery or treasure hunt, before and after, an object or colour thread,
+  day versus night, voiceover diary, silent film with title cards, documentary interview, loop, "what I did not expect".
+  Each maps to a build engine plus its manual needs (voiceover, interviews, intertitles).
+- **Camera (19):** push-in, pull-out, dolly zoom, orbit, crane up and down, whip pan, tilt reveal, 2.5D parallax, drone-style rise,
+  low-angle tracking, gimbal glide, handheld shake, FPV dive, slider, rack focus, reveal from behind an object, top-down,
+  Dutch tilt, slow-motion float. Each names the tool that renders it: FFmpeg here, or Blender / Resolve / AI generation.
+- **Looks (12 + 4 base):** golden-film, blue-hour, noir, pastel-dream, vintage-16mm, sun-bleached, neon-night,
+  warm-earth, scandi-cool, kodak-warm, fuji-cool, warm-to-cool. Each is a tested `--grade` recipe, and the three directions
+  always use different look families.
+- **Cuts (13), chosen by the story's energy:** hard cut on the beat, jump, match (shape, motion, colour), J/L, smash, cut on action, montage burst,
+  invisible wipe, contrast, speed-ramp.
+- **Transitions:**
+  - rendered here: whip pan, zoom through, light-leak flash, glitch, shutter flash, crossfade through a colour, white flash;
+  - editor instructions: object wipe, mask reveal, split screen, time warp, paint or ink wipe.
+- **VFX (15) and sound (7 identities):** cinematic trailer, lo-fi chill, tropical house, orchestral, ambient field recording, retro
+  synthwave, percussion-driven. **Surprise ideas (8).**
+
+**Rules enforced in code:**
+- **Camera:** at least 6 different moves per film, never the same move twice in a row. Shots with faces only get face-safe moves.
+  `production_pack.py --direction` writes `camera_plan.json`: move, speed, start and end framing, why, and the tool for each shot.
+  `story_director.py write --camera-plan` puts the planned moves into the AI prompts.
+- **Transitions:** at most 3 uses per type in a film and never 3 in a row. `build_edit.py` swaps overused ones for the
+  direction's palette, or turns them into plain beat cuts. Shot durations vary with the rhythm.
+- **No repeats:** the recipe log (`state/recipe_log.json`, written on `pick`; commit it) makes the next project avoid recent
+  stories, looks, sounds, camera sets, transitions and VFX. A new proposal never repeats the last project's story, look and sound.
+- **Small galleries:** a direction that only partly fits the footage is labelled **STRETCH**, with what's missing and the fix.
+  It is never dropped silently.
+- **Self-critique:** `critique` gives an originality score from 1 to 10 (novelty vs the log, camera variety, transition rule, duration variety,
+  the surprise, fresh VFX). A broken rule caps it at 7 and blocks delivery. **Below 8, redo the weakest section with a bolder idea.**
+  The QA sheet shows the score.
+- **Emotion first:** every technique must serve the feeling of its moment. The "why" for each camera move and each direction says which.
+
 ## Pipeline
 
 ### 1. INTAKE
@@ -54,7 +113,7 @@ python3 scripts/curate.py GALLERY --out casting
   - **opener:** a wide view of *where we are*.
   - Recast anything wrong: a turtle is not a "pause", a painted plate is not an "establishing" shot.
 
-### 2. STORY
+### 2. STORY (after the user picks a direction)
 ```bash
 python3 scripts/concept_pitch.py casting/casting.json --place "<place>"
 ```

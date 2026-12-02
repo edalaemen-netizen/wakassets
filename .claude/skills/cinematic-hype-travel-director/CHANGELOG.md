@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-12-02 (c): Creative Direction Engine
+**Audit:**
+- The skill proposed concepts, but they weren't the full A/B/C directions: no camera style, light arc, rhythm, VFX or sound identity, and no 5-line summary or keywords.
+- It had no memory of past projects, so recipes could repeat.
+- Variety wasn't enforced. The day story could use 8 white flashes, and the same move could follow itself.
+- Only 4 looks existed.
+- There was no originality self-critique.
+
+**Added:**
+- `scripts/creative_engine.py` with the menus as data: 13 stories, 19 camera moves, 13 cuts, 12 transitions, 15 VFX, 7 sound identities and 8 surprises.
+  - `propose`: 3 distinct directions, footage-aware.
+  - `--exclude`: 3 new ones.
+  - `pick` / `--blend`: logs the recipe.
+  - `critique`: originality score, with hard rules capping it at 7.
+- `grading.py`: 12 new look recipes, all ffmpeg-validated, including a warm-to-cool arc.
+- `build_edit.py`:
+  - `--direction`: sets the engine, look, film texture and transition palette;
+  - new transitions: glitch, shutter flash, crossfade through a colour;
+  - `enforce_transitions()`: ≤ 3 per type, never 3 in a row, a gap-free timeline, and a plain cut once the palette is used up.
+- `production_pack.py`:
+  - `camera_plan.json`: ≥ 6 moves, no back-to-back repeats, face-safe moves on faces, speed, framing, why and tool for each shot;
+  - the direction shown in the production doc;
+  - camera-variety and originality checks in QA.
+- `story_director.py --camera-plan`: the planned moves go into prompts (face-safe only for people).
+- `state/recipe_log.json` (starts empty).
+- `selftest.py`: a new section 9.
+
+**Fixed during testing:**
+- The three looks were too similar. Directions now use different look families.
+- Cuts were random. They now fit the story's energy.
+- A surprise could duplicate another direction's story.
+- Transitions, light arcs and VFX repeated across directions.
+- The variety pass gave up when the palette was exhausted. It now falls back to plain cuts.
+- The critique said "deliver" despite a broken rule.
+- A 5-photo gallery got **zero** directions silently. Minimums are now realistic, and weak fits are labelled STRETCH with a fix.
+
 ## 2026-12-02 (b): Look enhancement + animated part
 **Audit:**
 - The "ANIMATED PART" depended on a LOOK ENHANCEMENT section and a Character Bible, and neither existed.

@@ -28,3 +28,11 @@ brief (`brief.json`: trip name, platform, length, logline). **Nothing paid ran. 
 
 **What a real run needs from the user:** the music mood and track (with its licence), the people's names and consent,
 and more assets (25+). Or approve the paid animations and the missing B-roll after seeing the credit estimate.
+
+## Creative Direction Engine (third upgrade)
+`creative_directions.md`: 3 directions for these 5 photos, each with a different story, look family, sound, transitions, light arc and VFX:
+- **A:** "I Didn't Expect Rasdhoo": a reveal story, Kodak warm look, tropical house.
+- **B:** "Dear Rasdhoo": a letter, pastel dream look, orchestral.
+- **C:** "Rasdhoo Diary": a voiceover diary, vintage 16mm look, ambient field recording.
+
+My pick is A, because it needs nothing extra from the user. The first version of the engine returned **no directions at all** for 5 photos, silently. This is fixed with realistic minimums and labelled STRETCH fallbacks.

@@ -367,6 +367,77 @@ def test_animation_guard(tmp):
     ok("last frame extracted for clip chaining", os.path.exists(lf))
 
 
+def test_creative_engine(tmp):
+    print("9. creative direction engine (3 distinct directions, no repeats, variety rules, critique)")
+    import creative_engine as CE
+    import production_pack as PP
+    casting = synthetic_casting(tmp)
+    items = json.load(open(casting))["items"]
+    log = []
+    st, dirs, pick = CE.propose(items, log, "Testland", "p1")
+    ok("3 directions proposed with a pick", len(dirs) == 3 and pick is not None)
+    for k in ("story", "look", "sound"):
+        ok(f"directions differ in {k}", len({d[k] for d in dirs}) == 3)
+    ok("looks come from 3 different families", len({CE.LOOK_FAMILY[d['look']] for d in dirs}) == 3)
+    ok("each direction: 5-line summary, keywords, why, >= 6 camera moves, 5 VFX, a surprise",
+       all(len(d["summary"]) == 5 and d["keywords"] and d["why"] and len(set(d["camera"])) >= 6 and len(d["vfx"]) == 5
+           and d["surprise"] for d in dirs))
+    ok("no VFX idea shared between directions", all(not (set(a["vfx"]) & set(b["vfx"])) for a, b in
+                                                   [(dirs[0], dirs[1]), (dirs[0], dirs[2]), (dirs[1], dirs[2])]))
+    md = CE.render_md(st, dirs, pick, "Testland")
+    ok("proposal format: DIRECTION A/B/C + My pick + the question",
+       all(f"DIRECTION {x}" in md for x in "ABC") and "My pick and why" in md and "blend" in md)
+    for name in grading.LOOKS:
+        ff_null(SRC + ["-vf", grading.grade_filter(name, 0.5), "-frames:v", "3"], f"look {name}")
+    log.append({"id": "p1", "story": dirs[0]["story"], "look": dirs[0]["look"], "sound": dirs[0]["sound"],
+                "camera": dirs[0]["camera"], "transitions": dirs[0]["rhythm"]["transitions"], "vfx": dirs[0]["vfx"]})
+    _, dirs2, _ = CE.propose(items, log, "Testland", "p2")
+    ok("next project never reuses the logged story+look+sound combination",
+       all((d["story"], d["look"], d["sound"]) != (log[-1]["story"], log[-1]["look"], log[-1]["sound"]) for d in dirs2))
+    ex = {"story": {d["story"] for d in dirs2}, "look": {d["look"] for d in dirs2}, "sound": {d["sound"] for d in dirs2}}
+    _, dirs3, _ = CE.propose(items, log, "Testland", "p2", ex)
+    ok("'3 new ones' share no story, look or sound with the previous 3",
+       all(not ({d[k] for d in dirs3} & ex[k]) for k in ex))
+    # variety rule in the build
+    period = 60 / 125
+    music = {"beats": [i * period for i in range(int(62 / period))], "period": period, "drop": 16.32, "total": 62.0,
+             "bpm": 125.0}
+    for story in ("day", "pulse", "colour"):
+        rng = random.Random(7)
+        pool = B.Pool(None, rng, casting=casting, story=story)
+        P, drop, end_t = B.run_story(story, music, pool, 30, 60.0, rng, {})
+        B.enforce_transitions(P, ["zoomthru", "leak"])
+        tr = ["whiteflash" if s["kind"] == "whiteflash" else f for s in P.segs for f in
+              (["w"] if s["kind"] == "whiteflash" else s["fx"]) if s["kind"] == "whiteflash" or f in B.TRANSITION_FX]
+        t, gaps = 0.0, 0
+        for s in P.segs:
+            gaps += abs(s["t"] - t) > 0.5 / 30
+            t = s["t"] + s["frames"] / 30
+        ok(f"{story}: no transition > 3 uses, never 3 in a row, timeline still gap-free",
+           all(tr.count(x) <= 3 for x in set(tr)) and not any(a == b == c for a, b, c in zip(tr, tr[1:], tr[2:]))
+           and gaps == 0 and abs(t - end_t) < 0.05, f"{ {x: tr.count(x) for x in set(tr)} } gaps={gaps}")
+    for fx in ("glitch", "shutter", "colorfade"):
+        ff_null(SRC + ["-vf", B.vf_for({"frames": 12, "fx": [fx], "speed": 1.0}, 540, 960, 30, None, None),
+                       "-frames:v", "12"], f"transition fx {fx}")
+    # camera plan + critique
+    chosen = dict(dirs[0])
+    sh = [{"n": i + 1, "t": i * 1.0, "end": i * 1.0 + 1.0, "kind": "body", "clips": [items[i % len(items)]["file"]],
+           "fx": [], "image": False} for i in range(14)]
+    by = {r["file"]: r for r in items}
+    cam = PP.camera_plan(sh, by, chosen, [("1. HOOK", 0, 2, "curiosity: x", 2), ("3. CLIMAX", 2, 20, "euphoria: x", 5)])
+    moves = [c["move"] for c in cam]
+    ok(f"camera plan: >= 6 distinct moves, never twice in a row ({len(set(moves))} distinct)",
+       len(set(moves)) >= 6 and all(a != b for a, b in zip(moves, moves[1:])))
+    ok("face shots only get face-safe moves", all(CE.CAMERA[c["move"]]["people"] for c in cam if by[c["file"]].get("faces")))
+    tiny = [dict(items[0], role="flash"), dict(items[1], role="flash")]
+    _, dsmall, _ = CE.propose(tiny, [], "Tiny", "t")
+    ok("a 2-asset gallery still gets 3 directions, the weak fits labelled STRETCH with a fix",
+       len(dsmall) == 3 and any(d.get("stretch", "").startswith("STRETCH") for d in dsmall))
+    plan_bad = {"segments": [{"clip": "WHITE", "fx": [], "kind": "whiteflash", "frames": 2}] * 5}
+    r = CE.critique(chosen, plan_bad, cam, [])
+    ok("critique: a broken variety rule blocks delivery (score capped at 7)", r["score"] <= 7 and "fix rule" in r["verdict"])
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="pulse_selftest_")
     try:
@@ -378,6 +449,7 @@ def main():
         test_story_director(tmp)
         test_production_pack(tmp)
         test_animation_guard(tmp)
+        test_creative_engine(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{'ALL PASSED' if not FAIL else str(len(FAIL)) + ' FAILED: ' + ', '.join(FAIL[:10])}")

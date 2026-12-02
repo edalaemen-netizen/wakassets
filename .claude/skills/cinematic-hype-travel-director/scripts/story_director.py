@@ -201,7 +201,22 @@ def sentence(x):
     return x.strip().rstrip(".")
 
 
-def compose_prompt(item, note, ex, tod, persons=None):
+CAMERA_PROMPT = {  # direction camera moves as prompt language (people only ever get the face-safe ones)
+    "push-in": "slow push-in", "pull-out": "slow pull-out revealing the surroundings", "orbit": "soft slow orbit",
+    "crane up": "slow crane up to a high view", "crane down": "slow crane down to eye level",
+    "tilt reveal": "slow tilt up revealing the horizon", "2.5D parallax": "gentle parallax dolly",
+    "drone-style rise": "slow drone-style rise", "low-angle tracking": "low-angle tracking shot",
+    "gimbal glide": "smooth gimbal glide sideways", "handheld shake": "subtle handheld", "FPV dive": "FPV dive into the scene",
+    "slider move": "slow lateral slider move", "rack focus": "rack focus from foreground to background",
+    "reveal from behind an object": "reveal from behind a foreground object", "top-down": "top-down overhead drift",
+    "Dutch tilt": "slight Dutch tilt drift", "slow-motion float": "slow-motion float", "whip pan": "fast whip pan",
+    "dolly zoom": "subtle dolly zoom",
+}
+FACE_SAFE = {"push-in", "pull-out", "orbit", "crane up", "crane down", "tilt reveal", "low-angle tracking", "gimbal glide",
+             "handheld shake", "slider move", "rack focus", "reveal from behind an object", "slow-motion float"}
+
+
+def compose_prompt(item, note, ex, tod, persons=None, move=None):
     """Priority packing: essentials always fit (subject, action, identity, camera, avoid); extras only while room."""
     tags = set(item["tags"])
     if isinstance(note.get("people"), int):  # what Claude SAW overrides the detector
@@ -228,9 +243,11 @@ def compose_prompt(item, note, ex, tod, persons=None):
         essentials.append(AG.POSITIVE[0].upper() + AG.POSITIVE[1:] + ".")
         essentials.append("Same enhancement level in every frame: no flicker, no skin-smoothing pulses, no change in "
                           "eye or teeth brightness; pores, freckles and natural lines stay visible in motion.")
-        move = AG.FLATTER.get(role, AG.FLATTER_DEFAULT) + "; no wide-angle distortion on faces"
+        planned = CAMERA_PROMPT.get(move) if move in FACE_SAFE else None
+        move = (planned or AG.FLATTER.get(role, AG.FLATTER_DEFAULT)) + "; no fast zoom near faces, no wide-angle distortion on faces"
     else:
-        move = ROLE_CAMERA[role].replace("toward the faces", "toward the subject").replace("on the person", "on the subject")
+        move = CAMERA_PROMPT.get(move) or ROLE_CAMERA[role].replace("toward the faces", "toward the subject").replace(
+            "on the person", "on the subject")
     essentials.append(f"Camera: {move}; {camera_line(ex, setting)}.")
     avoid = (f"Avoid: {AG.NEGATIVE}, new people or objects, text, scene cuts." if people else
              "Avoid: morphing, warped faces or hands, extra limbs, new people or objects, flicker, text, scene cuts, "
@@ -426,6 +443,10 @@ def cmd_write(a):
     ap_path = a.approvals or os.path.join(a.out, "approvals.json")
     approvals = json.load(open(ap_path)) if os.path.exists(ap_path) else {}
     reqs, gens, md, blocked, uploads, log = [], [], ["# Generation prompts", ""], [], {}, {}
+    cam_moves = {}
+    if a.camera_plan and os.path.exists(a.camera_plan):  # the chosen direction's planned move per shot
+        for c in json.load(open(a.camera_plan)):
+            cam_moves.setdefault(c["file"], c["move"])
     k = 0
     for n in notes:
         r = by[n["file"]]
@@ -438,7 +459,7 @@ def cmd_write(a):
         persons = [bible[pid] for pid in n.get("who") or [] if pid in bible]
         model = choose_model(r, a.premium, n, a.seed_lock)
         try:
-            prompt = compose_prompt(r, n, ex, tod, persons)
+            prompt = compose_prompt(r, n, ex, tod, persons, cam_moves.get(n["file"]))
         except ValueError as e:
             raise SystemExit(str(e))
         still = approvals[n["file"]].get("still") or r["path"]
@@ -656,6 +677,7 @@ def main():
     w.add_argument("--bible", help="character_bible.json (default <out>/character_bible.json)")
     w.add_argument("--approvals", help="approvals.json (default <out>/approvals.json)")
     w.add_argument("--seed-lock", action="store_true", help="people clips on a model with a seed (magi_2)")
+    w.add_argument("--camera-plan", help="production/camera_plan.json: use the direction's planned move per shot")
     b = sub.add_parser("bible-init")
     b.add_argument("--bible", default="story/character_bible.json")
     b.add_argument("--names", required=True, help="comma-separated names the user gave")

@@ -24,7 +24,7 @@ import argparse, csv, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import grading, sound_design, story_director as SD  # noqa: E402
+import grading, sound_design, story_director as SD, creative_engine as CE  # noqa: E402
 
 BRIEF_FIELDS = {
     "trip_name": "What is the trip called (title for the film)?",
@@ -147,6 +147,9 @@ FX_INFO = {  # effect -> (name, layers, intensity)
     "postcard": ("postcard frame", "border + 2° tilt on paper", "full shot"),
     "filmroll": ("film-roll rails", "black rails + sprocket holes", "full shot"),
     "rampblur": ("ramp motion blur", "3-frame blend", "fast part only"),
+    "glitch": ("glitch", "channel split + noise burst", "18 px, 3 frames"),
+    "shutter": ("shutter flash", "brightness +0.5 then -0.35", "2 frames"),
+    "colorfade": ("crossfade through a colour", "warm sand solid fade-in", "6 frames"),
 }
 CAM_FX = {"pushin": "push-in", "punch": "punch-in", "spin": "whip-spin", "zoomthru": "zoom-through",
           "shake": "handheld shake", "freeze": "freeze + creep"}
@@ -197,7 +200,9 @@ def shots(plan, items):
         prev = merged[n - 2] if n > 1 else None
         sh["transition"] = ("open" if n == 1 else "white flash (2 frames)" if prev and prev["kind"] == "whiteflash"
                             else "whip-spin" if "spin" in sh["fx"] else "zoom-through" if "zoomthru" in sh["fx"]
-                            else "light leak" if "leak" in sh["fx"] else "hard cut on the beat")
+                            else "light leak" if "leak" in sh["fx"] else "glitch" if "glitch" in sh["fx"]
+                            else "shutter flash" if "shutter" in sh["fx"]
+                            else "crossfade through a colour" if "colorfade" in sh["fx"] else "hard cut on the beat")
         cams = [CAM_FX[f] for f in sh["fx"] if f in CAM_FX]
         if sh["kind"] == "whiteflash":
             cams = ["-"]
@@ -222,6 +227,40 @@ def shots(plan, items):
         sh["tools"] = tools
         sh["paid"] = any("[PAID]" in t and "→ upgrade" not in t and "already" not in t for t in tools)
     return merged
+
+
+RENDERED_HERE = {"push-in": "pushin", "whip pan": "spin", "handheld shake": "shake", "slow-motion float": "ramp",
+                 "2.5D parallax": "Blender script"}
+
+
+def camera_plan(sh, by, chosen, act_list):
+    """One move per real shot from the direction's camera style: >= 6 distinct, never the same twice in a row,
+    people shots only get face-safe moves; speed follows the act, framing and 'why' follow the emotion."""
+    moves = list(chosen.get("camera") or [])
+    if not moves:
+        return []
+    use = {m: 0 for m in moves}
+    plan, prev = [], None
+    for s in sh:
+        if s["kind"] in ("burst", "whiteflash"):
+            continue
+        r = by.get(s["clips"][0], {})
+        faces = r.get("faces", 0) > 0
+        ok_moves = [m for m in moves if m != prev and (CE.CAMERA[m]["people"] or not faces)]
+        if not ok_moves:
+            ok_moves = [m for m in CE.CAMERA if CE.CAMERA[m]["people"] and m != prev]
+        m = min(ok_moves, key=lambda x: (use.get(x, 0), moves.index(x) if x in moves else 99))
+        use[m] = use.get(m, 0) + 1
+        prev = m
+        act = next((a for a in act_list if a[1] <= s["t"] < a[2]), act_list[-1])
+        speed = ("slow" if faces or act[0].endswith("PAYOFF") else
+                 "fast" if act[0].endswith("CLIMAX") and CE.CAMERA[m]["pace"] == "fast" else CE.CAMERA[m]["pace"])
+        start, _, end = CE.CAMERA[m]["frame"].partition(" → ")
+        plan.append({"shot": s["n"], "file": s["clips"][0], "move": m, "speed": speed, "start": start,
+                     "end": end or start, "why": f"{act[3].split(':')[0]} in {act[0].split('. ')[1].lower()}: "
+                                                 f"{'a face-safe ' if faces else 'a '}{CE.CAMERA[m]['pace']} move",
+                     "tool": CE.CAMERA[m]["tool"], "rendered_here": m in RENDERED_HERE})
+    return plan
 
 
 def acts(plan, sh):
@@ -594,6 +633,8 @@ def main():
     ap.add_argument("--brief", help="brief.json with trip_name, music_mood, target_length, platform, people, "
                                     "music_file, music_license, logline_sentence")
     ap.add_argument("--out", default="production")
+    ap.add_argument("--direction", help="chosen.json from creative_engine.py pick")
+    ap.add_argument("--log", default=None, help="recipe log (default: the skill's state/recipe_log.json)")
     a = ap.parse_args()
     items = json.load(open(a.casting))["items"]
     plan = json.load(open(a.plan))
@@ -628,6 +669,16 @@ def main():
     col = colour_recipe(plan)
     by = {r["file"]: r for r in items}
     miss = missing_shots(items, notes, platform)
+    chosen = json.load(open(a.direction)) if a.direction else None
+    cam = camera_plan(sh, by, chosen, act_list) if chosen else []
+    if cam:
+        json.dump(cam, open(os.path.join(a.out, "camera_plan.json"), "w"), indent=1)
+        cbs = {c["shot"]: c for c in cam}
+        for s in sh:
+            if s["n"] in cbs:
+                c = cbs[s["n"]]
+                s["camera"] = f"{c['move']} ({c['speed']}: {c['start']} → {c['end']})" + \
+                              ("" if c["rendered_here"] else f" [{c['tool']}]")
 
     # production.md
     sentence = brief.get("logline_sentence") or "(write the one sentence this trip is about)"
@@ -635,7 +686,11 @@ def main():
          f"**Platform:** {platform} · **Length:** {plan['length']:.1f} s (target {brief.get('target_length', '?')}) · "
          f"**Music:** {plan['bpm']} BPM, drop at {plan['drop']:.2f} s, mood: {brief.get('music_mood', '?')} · "
          f"**Concept:** {plan.get('story')} · **People:** {brief.get('people', '?')}", "",
-         f"**Logline:** {title}: {sentence}", "", "## 1. Intake inventory", "",
+         f"**Logline:** {title}: {sentence}", "",
+         (f"**Creative direction:** {chosen['title']} ({chosen['story_name']} · {chosen['look']} · {chosen['sound']}). "
+          f"Surprise: {chosen['surprise']}. Mood: {', '.join(chosen['keywords'])}." if chosen else
+          "**Creative direction:** none chosen (run creative_engine.py propose / pick)"), "",
+         "## 1. Intake inventory", "",
          "| File | Type | Role | Res | Orientation | Location | Time of day | Subject | Motion | Quality |",
          "|---|---|---|---|---|---|---|---|---|---|"]
     P += [f"| {r['file']} | {r['type']} | {r['role']} | {r['res']} | {r['orientation']} | {r['location']} | {r['time']} | "
@@ -838,6 +893,15 @@ def main():
 
     # QA
     res, weak = qa(plan, items, sh, ups, gens, lic, brief)
+    if chosen:
+        moves = [c["move"] for c in cam]
+        res.append(("Camera variety (≥ 6 moves, no repeats in a row)",
+                    "PASS" if len(set(moves)) >= 6 and all(x != y for x, y in zip(moves, moves[1:])) else
+                    "WARN" if len(moves) < 6 else "FAIL",
+                    f"{len(set(moves))} distinct over {len(moves)} shots"))
+        crit = CE.critique(chosen, plan, cam, CE.load_log(a.log or CE.DEFAULT_LOG))
+        res.append(("Originality (self-critique)", "PASS" if crit["score"] >= 8 else "FAIL",
+                    f"{crit['score']}/10: {crit['verdict']}" + (f" ({'; '.join(crit['notes'])})" if crit["notes"] else "")))
     Q = ["# Final QA checklist", "", "| Check | Result | Detail |", "|---|---|---|"]
     Q += [f"| {a_} | {b_} | {c_} |" for a_, b_, c_ in res]
     Q += ["", "## Weakest shots and proposed fixes", "", "| Shot | File | Why | Fix |", "|---|---|---|---|"]
