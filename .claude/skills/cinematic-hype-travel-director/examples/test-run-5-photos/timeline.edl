@@ -1,0 +1,175 @@
+TITLE: Rasdhoo
+FCM: NON-DROP FRAME
+
+001  AX       V     C        00:00:00:00 00:00:01:01 00:00:00:00 00:00:01:01
+* FROM CLIP NAME: IMG_007.jpg
+* EFFECTS: dim, pushin
+
+002  AX       V     C        00:00:00:00 00:00:00:25 00:00:01:01 00:00:01:26
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: dim, pushin
+
+003  AX       V     C        00:00:00:00 00:00:00:14 00:00:01:26 00:00:02:10
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+004  AX       V     C        00:00:00:00 00:00:00:07 00:00:02:10 00:00:02:17
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+005  AX       V     C        00:00:00:00 00:00:00:24 00:00:02:17 00:00:03:11
+* FROM CLIP NAME: IMG_005.jpg
+* EFFECTS: dim, pushin
+
+006  AX       V     C        00:00:00:00 00:00:00:06 00:00:03:11 00:00:03:17
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: zoomthru, pushin
+
+007  AX       V     C        00:00:00:00 00:00:00:14 00:00:03:17 00:00:04:01
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+008  AX       V     C        00:00:00:00 00:00:00:16 00:00:04:01 00:00:04:17
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: dim, pushin
+
+009  AX       V     C        00:00:00:00 00:00:00:13 00:00:04:17 00:00:05:00
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+010  AX       V     C        00:00:00:00 00:00:00:16 00:00:05:00 00:00:05:16
+* FROM CLIP NAME: IMG_005.jpg
+* EFFECTS: dim, pushin
+
+011  AX       V     C        00:00:00:00 00:00:00:13 00:00:05:16 00:00:05:29
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+012  AX       V     C        00:00:00:00 00:00:00:29 00:00:05:29 00:00:06:28
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: punch, popflash, shake, pushin
+
+013  AX       V     C        00:00:00:00 00:00:00:07 00:00:06:28 00:00:07:05
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+014  AX       V     C        00:00:00:00 00:00:00:14 00:00:07:05 00:00:07:19
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+015  AX       V     C        00:00:00:00 00:00:00:07 00:00:07:19 00:00:07:26
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+016  AX       V     C        00:00:00:00 00:00:00:15 00:00:07:26 00:00:08:11
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+017  AX       V     C        00:00:00:00 00:00:00:15 00:00:08:11 00:00:08:26
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+018  AX       V     C        00:00:00:00 00:00:00:15 00:00:08:26 00:00:09:11
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+019  AX       V     C        00:00:00:00 00:00:00:14 00:00:09:11 00:00:09:25
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+020  AX       V     C        00:00:00:00 00:00:00:07 00:00:09:25 00:00:10:02
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+021  AX       V     C        00:00:00:00 00:00:00:22 00:00:10:02 00:00:10:24
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+022  AX       V     C        00:00:00:00 00:00:00:15 00:00:10:24 00:00:11:09
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+023  AX       V     C        00:00:00:00 00:00:00:13 00:00:11:09 00:00:11:22
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+024  AX       V     C        00:00:00:00 00:00:00:02 00:00:11:22 00:00:11:24
+* FROM CLIP NAME: IMG_016.jpg
+
+025  AX       V     C        00:00:00:00 00:00:00:02 00:00:11:24 00:00:11:26
+* FROM CLIP NAME: IMG_006.jpg
+
+026  AX       V     C        00:00:00:00 00:00:00:02 00:00:11:26 00:00:11:28
+* FROM CLIP NAME: IMG_016.jpg
+
+027  AX       V     C        00:00:00:00 00:00:00:02 00:00:11:28 00:00:12:00
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: rgbsplit
+
+028  AX       V     C        00:00:00:00 00:00:00:02 00:00:12:00 00:00:12:02
+* FROM CLIP NAME: IMG_016.jpg
+
+029  AX       V     C        00:00:00:00 00:00:00:02 00:00:12:02 00:00:12:04
+* FROM CLIP NAME: IMG_006.jpg
+
+030  AX       V     C        00:00:00:00 00:00:00:16 00:00:12:04 00:00:12:20
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+031  AX       V     C        00:00:00:00 00:00:00:14 00:00:12:20 00:00:13:04
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+032  AX       V     C        00:00:00:00 00:00:00:23 00:00:13:04 00:00:13:27
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+033  AX       V     C        00:00:00:00 00:00:00:15 00:00:13:27 00:00:14:12
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: zoomthru, pushin
+
+034  AX       V     C        00:00:00:00 00:00:00:14 00:00:14:12 00:00:14:26
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+035  AX       V     C        00:00:00:00 00:00:00:24 00:00:14:26 00:00:15:20
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+036  AX       V     C        00:00:00:00 00:00:00:23 00:00:15:20 00:00:16:13
+* FROM CLIP NAME: IMG_016.jpg
+* EFFECTS: pushin
+
+037  AX       V     C        00:00:00:00 00:00:00:02 00:00:16:13 00:00:16:15
+* FROM CLIP NAME: IMG_006.jpg
+
+038  AX       V     C        00:00:00:00 00:00:00:02 00:00:16:15 00:00:16:17
+* FROM CLIP NAME: IMG_016.jpg
+
+039  AX       V     C        00:00:00:00 00:00:00:02 00:00:16:17 00:00:16:19
+* FROM CLIP NAME: IMG_006.jpg
+
+040  AX       V     C        00:00:00:00 00:00:00:02 00:00:16:19 00:00:16:21
+* FROM CLIP NAME: IMG_016.jpg
+
+041  AX       V     C        00:00:00:00 00:00:00:02 00:00:16:21 00:00:16:23
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: rgbsplit
+
+042  AX       V     C        00:00:00:00 00:00:00:02 00:00:16:23 00:00:16:25
+* FROM CLIP NAME: IMG_016.jpg
+
+043  AX       V     C        00:00:00:00 00:00:00:02 00:00:16:25 00:00:16:27
+* FROM CLIP NAME: IMG_006.jpg
+
+044  AX       V     C        00:00:00:00 00:00:00:02 00:00:16:27 00:00:16:29
+* FROM CLIP NAME: IMG_016.jpg
+
+045  AX       V     C        00:00:00:00 00:00:00:16 00:00:16:29 00:00:17:15
+* FROM CLIP NAME: IMG_006.jpg
+* EFFECTS: pushin
+
+046  AX       V     C        00:00:00:00 00:00:02:15 00:00:17:15 00:00:20:00
+* FROM CLIP NAME: IMG_011.jpg
+* EFFECTS: fadeout_black, pushin
+

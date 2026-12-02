@@ -1,0 +1,36 @@
+{
+ "missing_shots": [
+  {
+   "id": "G1",
+   "kind": "b-roll texture",
+   "setting": "ocean",
+   "prompt": "Photorealistic documentary travel footage, one continuous 5 second shot: a close, moving texture shot of the same water/vegetation (detail B-roll for transitions), of the SAME sea and shoreline shown in the reference photos (Close-up selfie of a man with long wet dark hair and a beard, shirtless, chest-deep in turquoise shallow sea, an orange kayak edge on the right; A man lying relaxed in a rope hammock strung over clear turquoise shallow water beside a wooden boat mast, an island with trees on the left). Use only elements visible in the references: no new landmarks, buildings, signs or logos; no people in frame (a place shot: the references only define the location, light and colour). Camera: slow lateral slide close to the surface; modern smartphone or drone, natural motion blur. Match the references' light direction, colour palette, white balance and grain exactly. 1080p, 9:16. Avoid: warped hands, plastic skin, text artifacts, morphing, invented landmarks, CGI look.",
+   "refs": [
+    "IMG_007.jpg",
+    "IMG_011.jpg"
+   ],
+   "paid": {
+    "tool": "Higgsfield generate_video",
+    "model": "seedance_2_5",
+    "params": {
+     "mode": "omni_reference",
+     "resolution": "1080p",
+     "duration": 5,
+     "aspect_ratio": "9:16",
+     "generate_audio": false,
+     "medias": [
+      {
+       "role": "image_references",
+       "value": "{{media:IMG_007.jpg}}"
+      },
+      {
+       "role": "image_references",
+       "value": "{{media:IMG_011.jpg}}"
+      }
+     ]
+    }
+   },
+   "free": "Kling / Luma Dream Machine / Hailuo free tier: upload reference 1 as the image, paste the prompt, 5 s, 1080p if the tier allows (free tiers often watermark or limit commercial use: check the tier's terms). Local: ComfyUI + Wan 2.x / LTX-Video image-to-video with the same prompt."
+  }
+ ]
+}

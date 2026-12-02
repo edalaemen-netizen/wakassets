@@ -1,0 +1,25 @@
+{
+ "id": "MR04",
+ "key": "G1",
+ "shot_label": "missing shot G1 (b-roll texture)",
+ "duration": 5.0,
+ "fps": 24,
+ "aspect": "9:16",
+ "subjects": [],
+ "refs": [
+  "IMG_007.jpg",
+  "IMG_011.jpg"
+ ],
+ "camera": {
+  "move": "slider move",
+  "speed": "slow",
+  "facing": "toward",
+  "lens": 35.0
+ },
+ "framing": "wide",
+ "route": "seedance_omni",
+ "place": "the same location as the reference photos",
+ "plate": null,
+ "heading": 0.0,
+ "notes": []
+}

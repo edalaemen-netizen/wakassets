@@ -1,0 +1,26 @@
+{
+ "id": "MR03",
+ "key": "IMG_005.jpg",
+ "shot_label": "animate IMG_005.jpg",
+ "duration": 4.0,
+ "fps": 24,
+ "aspect": "9:16",
+ "subjects": [],
+ "who": [],
+ "camera": {
+  "move": "rack focus",
+  "speed": "slow",
+  "facing": "toward",
+  "lens": 35.0,
+  "elevation": 0.0
+ },
+ "start_image": "IMG_005.jpg",
+ "refs": [
+  "IMG_005.jpg"
+ ],
+ "plate": null,
+ "heading": 0.0,
+ "framing": "wide",
+ "notes": [],
+ "route": "seedance_omni"
+}

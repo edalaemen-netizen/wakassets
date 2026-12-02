@@ -1,0 +1,26 @@
+{
+ "id": "MR01",
+ "key": "IMG_016.jpg",
+ "shot_label": "animate IMG_016.jpg",
+ "duration": 4.0,
+ "fps": 24,
+ "aspect": "9:16",
+ "subjects": [],
+ "who": [],
+ "camera": {
+  "move": "whip pan",
+  "speed": "fast",
+  "facing": "toward",
+  "lens": 35.0,
+  "elevation": 70.0
+ },
+ "start_image": "IMG_016.jpg",
+ "refs": [
+  "IMG_016.jpg"
+ ],
+ "plate": null,
+ "heading": 0.0,
+ "framing": "wide",
+ "notes": [],
+ "route": "seedance_omni"
+}
