@@ -373,6 +373,8 @@ grey clay blockout used for movement only: it never appears in the film.
    (does the camera move like the blockout?). Three failures = the real photo with a parallax move.
 8. **Blender not installed on the user's PC?** Say so, give the manual steps, and use the text-only prompts (the card keeps them as fallback).
 
+Free asset and tool sources (Blender, depth, upscaling, SFX, fonts), with licence notes: `reference/asset-sources.md` (unverified list: check each licence first).
+
 ## Tool routing (tag every shot)
 | Tool | Use | Cost |
 |---|---|---|
