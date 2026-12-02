@@ -384,10 +384,10 @@ def theme_of(r):
 
 
 # ---------------------------------------------------------------- board + report
-ROLE_ORDER = ["opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop", "outro", "hook", "finale", "body", "flash",
+ROLE_ORDER = ["opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop", "outro", "hook", "finale", "char", "body", "flash",
               "reserve", "reject"]
 ROLE_COLOR = {"opener": (255, 255, 255), "drop": (0, 0, 255), "pause": (255, 0, 255), "outro": (0, 200, 255),
-              "hook": (180, 105, 255), "finale": (0, 140, 255), "hero_ocean": (255, 160, 0), "hero_people": (0, 220, 0), "hero_place": (0, 255, 160),
+              "hook": (180, 105, 255), "char": (255, 0, 160), "finale": (0, 140, 255), "hero_ocean": (255, 160, 0), "hero_people": (0, 220, 0), "hero_place": (0, 255, 160),
               "body": (200, 200, 200), "flash": (0, 255, 255), "reserve": (120, 120, 120), "reject": (0, 0, 160)}
 
 
@@ -407,7 +407,8 @@ def boards(items, out, per_page=40, cols=8, tw=240, th=180):
             sheet[y0 + oy:y0 + oy + im.shape[0], x0 + ox:x0 + ox + im.shape[1]] = im
             col = ROLE_COLOR.get(r["role"], (255, 255, 255))
             cv2.rectangle(sheet, (x0 + 1, y0 + 1), (x0 + tw - 2, y0 + th - 2), col, 3)
-            cv2.putText(sheet, f"{r['role'].upper()}  q{r['quality']:.2f} e{r['energy']:.2f}", (x0 + 4, y0 + th + 13),
+            label = f"CHAR {r.get('char_name', '')}" if r["role"] == "char" else r["role"].upper()
+            cv2.putText(sheet, f"{label}  q{r['quality']:.2f} e{r['energy']:.2f}", (x0 + 4, y0 + th + 13),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.42, col, 1, cv2.LINE_AA)
             cv2.putText(sheet, f"{r['file'][:22]} {','.join(t[:3] for t in r['tags'])}", (x0 + 4, y0 + th + 28),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.38, (220, 220, 220), 1, cv2.LINE_AA)
@@ -427,6 +428,9 @@ def report(items, out, pages):
             L.append(f"- **{role.upper()}**: `{r['file']}` @ {r['best_t'] if role != 'drop' else r['peak_motion_t']}s: {'; '.join(r['why'])}")
         if not by(role):
             L.append(f"- **{role.upper()}**: none found (see gaps)")
+    chars = by("char")
+    if chars:
+        L.append("- **CHARACTERS**: " + ", ".join(f"`{r['file']}` = {r.get('char_name')}" for r in chars))
     counts = {}
     for r in items:
         if r["role"] in ("flash", "body"):
@@ -487,6 +491,13 @@ def apply_overrides(out, overrides):
         role, _, reason = rest.partition(":")
         if f not in by_file:
             raise SystemExit(f"unknown file {f}")
+        if role == "char":  # a named person for the 'characters' concept: FILE=char:NAME
+            if not reason:
+                raise SystemExit("char needs a name: FILE=char:NAME")
+            r = by_file[f]
+            r["role"], r["char_name"] = "char", reason.strip()
+            r["why"] = [f"cast as the character '{reason.strip()}' (name card)"]
+            continue
         if role not in ALL_ROLES:
             raise SystemExit(f"unknown role {role}; choose from {sorted(ALL_ROLES)}")
         if role in UNIQUE_ROLES:

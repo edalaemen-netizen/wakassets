@@ -28,12 +28,21 @@ SFX_SPECS = {
     # camera shutter click: the start of a photo-flash burst
     "click": ("anoisesrc=d=0.06:c=white:a=1,highpass=f=2500,afade=t=out:st=0.004:d=0.05[a];"
               "aevalsrc='0.5*sin(2*PI*1800*t)*exp(-90*t)':d=0.06[b];[a][b]amix=inputs=2:normalize=0", 0.06),
+    # heartbeat: lub-dub (countdown / tension intros)
+    "heartbeat": ("aevalsrc='0.9*sin(2*PI*55*t)*exp(-28*t)+0.7*sin(2*PI*50*max(0,t-0.2))*exp(-30*max(0,t-0.2))"
+                  "*gte(t,0.2)':d=0.7,lowpass=f=180", 0.7),
+    # tape stop: the world slows down and dies (freeze-frames, the rewind start)
+    "tapestop": ("aevalsrc='0.5*sin(2*PI*(420*(1-t/0.6)^2+30)*t)*(1-t/0.6)':d=0.6,lowpass=f=1500", 0.6),
+    # tape rewind: fast chattering, wobbling noise (under a reverse montage)
+    "rewind": ("anoisesrc=d=2.0:c=pink:a=0.6,bandpass=f=1800:w=1400,tremolo=f=14:d=0.8,"
+               "afade=t=in:d=0.1,afade=t=out:st=1.8:d=0.2", 2.0),
     "splash": ("anoisesrc=d=0.7:c=white:a=0.8,lowpass=f=3500,highpass=f=300,"
                "afade=t=in:d=0.03,afade=t=out:st=0.05:d=0.65:curve=exp", 0.7),
 }
 
 # relative loudness (dB) under the music
-SFX_GAIN = {"whoosh": -9, "riser": -8, "impact": -4, "splash": -8, "swell": -10, "click": -12}
+SFX_GAIN = {"whoosh": -9, "riser": -8, "impact": -4, "splash": -8, "swell": -10, "click": -12,
+            "heartbeat": -3, "tapestop": -8, "rewind": -12}
 END_ALIGNED = {"riser", "swell"}  # these END on their event time
 
 

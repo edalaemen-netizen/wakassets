@@ -27,9 +27,14 @@ def ok(name, cond, detail=""):
         FAIL.append(name)
 
 
-def ff_null(args, name):
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y"] + args + ["-f", "null", "-"], capture_output=True, text=True)
-    ok(name, r.returncode == 0, r.stderr.strip()[-400:])
+def ff_null(args, name, timeout=90):
+    """Run a filter test to a null sink. A hang (e.g. a filter that never ends) counts as a FAILURE."""
+    try:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-y"] + args + ["-f", "null", "-"], capture_output=True, text=True,
+                           timeout=timeout)
+        ok(name, r.returncode == 0, r.stderr.strip()[-400:])
+    except subprocess.TimeoutExpired:
+        ok(name, False, f"HUNG for {timeout}s: this filter chain would never finish a render")
 
 
 SRC = ["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2"]
@@ -46,7 +51,8 @@ def test_vfx():
     print("2. VFX")
     W, H, fps = 540, 960, 30
     fxs = ["pushin", "punch", "spin", "bars", "popflash", "fadein_white", "fadeout_white", "fadeout_black",
-           "shake", "rgbsplit", "leak", "zoomthru", "rampblur"]
+           "shake", "rgbsplit", "leak", "zoomthru", "rampblur", "reverse", "stutter", "freeze", "mono", "dim",
+           "postcard", "filmroll"]
     gf = grading.grade_filter("pulse")
     for fx in fxs:
         seg = {"frames": 12, "fx": [fx], "speed": 1.0}
@@ -54,7 +60,8 @@ def test_vfx():
     for sp in (2.5, 0.5):
         seg = {"frames": 12, "fx": ["rampblur"] if sp > 1 else [], "speed": sp}
         ff_null(SRC + ["-vf", B.vf_for(seg, W, H, fps, gf, None), "-frames:v", "12"], f"speed {sp}x")
-    for combo in [("punch", "popflash", "shake"), ("pushin", "bars"), ("leak", "pushin"), ("zoomthru", "rgbsplit"),
+    for combo in [("reverse", "stutter", "rgbsplit"), ("filmroll", "freeze", "fadeout_white"), ("filmroll", "leak"),
+                  ("freeze", "mono"), ("postcard", "pushin"), ("dim", "pushin"), ("punch", "popflash", "shake"), ("pushin", "bars"), ("leak", "pushin"), ("zoomthru", "rgbsplit"),
                   ("spin", "fadeout_white"), ("pushin", "fadein_white")]:
         seg = {"frames": 12, "fx": list(combo), "speed": 1.0}
         ff_null(SRC + ["-vf", B.vf_for(seg, W, H, fps, gf, "@my:handle's"), "-frames:v", "12"],
@@ -77,10 +84,16 @@ def fake_args(**kw):
 
 def test_finishing(tmp):
     print("3. finishing pass (film + text)")
-    P = types.SimpleNamespace(texts=[], segs=[{"t": 0.0, "role": "opener"}], t=10.0)
+    P = types.SimpleNamespace(texts=[(0.2, 1.0, "10", "count"), (1.0, 2.0, "deep blue", "chapter"),
+                                     (2.0, 3.0, "LEA", "name"), (3.0, 3.5, "07A", "counter"),
+                                     (3.5, 4.0, "how did we get here?", "caption")],
+                              segs=[{"t": 0.0, "role": "opener"}], t=10.0, title_at=None)
     for story in ("pulse", "day"):
         vf = B.finishing_vf(P, fake_args(story=story), 540, 960, tmp)
-        ff_null(["-f", "lavfi", "-i", "testsrc2=s=540x960:r=30:d=4", "-vf", ",".join(vf)], f"film+hook+title+watermark ({story})")
+        ff_null(["-f", "lavfi", "-i", "testsrc2=s=540x960:r=30:d=4", "-vf", ",".join(vf)],
+                f"film+hook+title+watermark+all text styles ({story})")
+    ok("every text style defined", all(st in B.TEXT_STYLES for st in ("hook", "title", "count", "chapter", "name",
+                                                                     "counter", "caption")))
     ok("font found", B.font_path() is not None)
     ok("hook wraps to <=18 chars/line", all(len(l) <= 18 or " " not in l for l in B.wrap("Maldives is just for resorts? Hell nah")))
 
@@ -90,12 +103,13 @@ def test_audio(tmp):
     wav = os.path.join(tmp, "tone.wav")  # tiny synthetic test asset (6 s), not an edit render
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=6", "-ac", "2", wav], check=True)
     af = sound_design.music_filters([(0.5, 1.5)], [(1.5, 2.5)], 5.0, gap=(2.3, 2.5))
-    events = [(0.2, "whoosh"), (2.5, "riser"), (2.5, "impact"), (1.0, "splash"), (3.0, "swell"), (3.5, "click")]
+    events = [(0.2, "whoosh"), (2.5, "riser"), (2.5, "impact"), (1.0, "splash"), (3.0, "swell"), (3.5, "click"),
+              (0.1, "heartbeat"), (1.4, "tapestop"), (1.5, "rewind")]
     nat = [(wav, 0.0, 0.0, 1.0, -4), (wav, 1.2, 3.75, 1.0, -12)]
     cmd = sound_design.mix_cmd(["-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=5"], wav, 0.0, 5.0, af, events,
                                tmp, sfx=True, nat=nat)
     r = subprocess.run(cmd + ["-f", "null", "-"], capture_output=True, text=True)
-    ok("mix: music + 6 SFX + gap + muffle + opening + 2 J-cut nat sounds + -14 LUFS master", r.returncode == 0,
+    ok("mix: music + all 9 SFX + gap + muffle + opening + 2 J-cut nat sounds + -14 LUFS master", r.returncode == 0,
        r.stderr[-500:])
     # loudness target: mix a 20 s synthetic "song" (audio only, temp file deleted) and measure it
     song = os.path.join(tmp, "song.wav")
@@ -138,12 +152,18 @@ def synthetic_casting(tmp):
                       "flash" if typ == "photo" or i % 3 == 0 else "body", themes[i % len(themes)], typ,
                       round(rng.uniform(0.6, 6), 2)))
     out = []
-    for f, role, tags, typ, dur in items:
+    for name in ("Lea", "Sam", "Kofi"):
+        k += 1
+        items.append((f"V{k:03d}.mp4", "char", ("people",), "video", 3.0))
+    hues = [112, 90, 55, 22, 165, 100, 70]
+    for i, (f, role, tags, typ, dur) in enumerate(items):
         p = os.path.join(tmp, f)
         open(p, "w").close()
         out.append({"file": f, "path": p, "type": typ, "duration": dur, "role": role, "tags": list(tags),
                     "best_t": 0.3, "peak_motion_t": 0.8, "taken": rng.uniform(0, 1e5),
-                    "move_dir": rng.choice(["left", "right", "static"]), "hue": 100})
+                    "move_dir": rng.choice(["left", "right", "up", "static"]), "hue": hues[i % len(hues)],
+                    "char_name": {"V080": "Lea", "V081": "Sam", "V082": "Kofi"}.get(f[:4]) if role == "char" else None,
+                    "face_area": 0.02})
     path = os.path.join(tmp, "casting.json")
     json.dump({"items": out}, open(path, "w"))
     return path
@@ -156,14 +176,17 @@ def test_planners(tmp):
     music = {"beats": [i * period for i in range(int(62 / period))], "period": period, "drop": 16.32,
              "total": 62.0, "bpm": 125.0}
     must = {"pulse": {"opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop", "outro"},
-            "day": {"hook", "opener", "drop", "finale"}}
-    for story, fn in (("pulse", B.plan_pulse), ("day", B.plan_day)):
+            "day": {"hook", "opener", "drop", "finale"}, "colour": {"opener", "drop"}, "rewind": {"finale", "drop"},
+            "countdown": {"hook", "drop", "finale"}, "filmroll": {"drop"}, "onetake": {"drop"},
+            "characters": {"hook", "drop", "finale"}}
+    opts = {"hook_text": "test hook", "title": "Test", "count": 10, "labels": True}
+    for story in must:
         for seed in (1, 2, 3):
             for extras, match in itertools.product((True, False), (True, False)):
                 B.Planner.extras, B.Pool.match_cuts = extras, match
                 rng = random.Random(seed)
                 pool = B.Pool(None, rng, casting=casting, story=story)
-                P, drop, end_t = fn(music, pool, 30, 60.0, rng)
+                P, drop, end_t = B.run_story(story, music, pool, 30, 60.0, rng, opts)
                 tag = f"{story} seed={seed} extras={extras} match={match}"
                 t, gaps = 0.0, 0
                 for s in P.segs:
@@ -180,7 +203,28 @@ def test_planners(tmp):
                    f"{drop_seg and drop_seg['t']} vs {drop}")
                 ok(f"{tag}: sane segments/SFX", not bad_src and not zero and not sfx_out,
                    f"neg src {len(bad_src)} zero {len(zero)} sfx {sfx_out[:2]}")
+                txt_out = [x for x in P.texts if not (0 <= x[0] < x[1] <= end_t + 0.01)]
+                ok(f"{tag}: on-screen text inside the timeline", not txt_out, str(txt_out[:2]))
+                fx_known = {f for s in P.segs for f in s["fx"]} <= KNOWN_FX
+                ok(f"{tag}: only known effects", fx_known, str({f for s in P.segs for f in s["fx"]} - KNOWN_FX))
+                if story == "countdown":
+                    nums = [x[2] for x in P.texts if x[3] == "count"]
+                    ok(f"{tag}: numerals 10..1 in order", nums == [str(n) for n in range(10, 0, -1)], str(nums))
+                if story == "characters":
+                    names = [x[2] for x in P.texts if x[3] == "name"]
+                    ok(f"{tag}: a name card per character", names == ["LEA", "SAM", "KOFI"], str(names))
+                if story == "rewind":
+                    # the montage proper = the reversed 3-4 frame shots (the optional last filler is excluded)
+                    rev = [s for s in P.segs if "reverse" in s["fx"] and s["kind"] == "flash" and s["frames"] <= 4]
+                    takens = [s["clip"]["taken"] for s in rev]
+                    ok(f"{tag}: rewind montage runs newest -> oldest ({len(rev)} shots)",
+                       len(rev) >= 8 and all(a >= b for a, b in zip(takens, takens[1:])), str(takens[:6]))
     B.Planner.extras, B.Pool.match_cuts = True, False
+
+
+KNOWN_FX = {"pushin", "punch", "spin", "bars", "popflash", "fadein_white", "fadeout_white", "fadeout_black", "shake",
+            "rgbsplit", "leak", "zoomthru", "rampblur", "reverse", "stutter", "freeze", "mono", "dim", "postcard",
+            "filmroll"}
 
 
 def main():

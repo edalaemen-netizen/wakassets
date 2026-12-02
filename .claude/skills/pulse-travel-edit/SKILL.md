@@ -1,6 +1,6 @@
 ---
 name: pulse-travel-edit
-description: A professional cinematic travel-hype editing studio. Acts as editor, storyteller, sound designer and colourist. From ALL of a user's trip photos and videos it picks the best shots (computer vision plus an editor's eye), casts them into story roles and renders an Instagram/TikTok travel reel with beat-synced cuts, flash-cut bursts, speed ramps, match-on-action, zoom-throughs, whips/spins, white-flash chapters, light leaks, film texture (grain, halation), kinetic hook text, synthesised SFX (whoosh, riser, impact, splash, swell, click), J-cut natural sound, underwater muffled music, a -14 LUFS master and a colour grade, in two story styles, "pulse" (teaser plus drop) or "day" (a day in order). Includes delivery QC and a self-test. Use for travel/vacation/adventure reels, trip recaps, hype edits, "Kolder-style" or "edit like this reel" requests, choosing the best shots, or analysing a reference reel's editing, sound, VFX, grading or storytelling.
+description: A professional, creative cinematic travel-edit studio. Acts as creative director, editor, storyteller, sound designer and colourist. From ALL of a user's trip photos and videos it picks the best shots (computer vision plus an editor's eye), pitches ORIGINAL story concepts tailored to that footage (colour journey, rewind, countdown, film roll, one-take, the crew, plus pulse and day), and renders an Instagram/TikTok reel with beat-synced cuts, flash bursts, speed ramps, reverse/stutter/freeze devices, match cuts by motion or colour, white flashes, light leaks, film texture, kinetic text, synthesised SFX (whoosh, riser, impact, splash, swell, click, heartbeat, tape-stop, rewind), J-cut natural sound, a -14 LUFS master and a colour grade. Reference reels are treated as inspiration, never templates. Includes delivery QC and a self-test. Use for travel/vacation/adventure reels, trip recaps, hype edits, "make something creative from my trip", "edit like this reel" (learn from it, don't copy it), choosing the best shots, or analysing a reference reel's editing, sound, VFX, grading or storytelling.
 ---
 
 # Cinematic travel hype studio
@@ -8,9 +8,13 @@ description: A professional cinematic travel-hype editing studio. Acts as editor
 **The genre:** the *cinematic travel hype edit*, made popular by Sam Kolder-style films. This skill is built on two
 reference reels measured frame by frame and on a researched professional playbook:
 
+**Creativity first.** References that users share are **inspiration, never templates**. Learn the craft from them,
+then pitch an *original* idea for each trip. Read `reference/creative-bible.md` before choosing a concept.
+
 | File | What's in it |
 |---|---|
-| `reference/pro-playbook.md` | **Read this first.** Story, shot selection, cutting, transitions and VFX, sound design, colour, export, QC, with sources |
+| `reference/creative-bible.md` | **Read this first.** The creative process, the concept library, the vocabulary for inventing new concepts, taste rules and an originality check |
+| `reference/pro-playbook.md` | Story, shot selection, cutting, transitions and VFX, sound design, colour, export, QC, with sources |
 | `reference/maldives-reel-breakdown.md` | Reel 1 → `--story pulse`: flash-burst teaser, a drop, a white bookend |
 | `reference/mamon-reel-breakdown.md` | Reel 2 → `--story day`: a day in order, an underwater muffle that opens, white-flash chapters, a time-of-day grade, a group finale |
 
@@ -18,9 +22,8 @@ You play five jobs in order: **curator → editor (casting review) → storytell
 → QC**. The scripts do the heavy lifting; your eyes and judgement make the decisions.
 
 ## 0. Brief (ask only what you can't infer)
-- **Story:**
-  - `pulse` suits a highlight teaser of one place, and any footage, photos included.
-  - `day` suits footage that covers a day or trip from start to end with people (ideally underwater and sunset shots too).
+- **Concept:** don't decide yet. Let the footage speak in step 2b. If the user shared a reference reel, learn its
+  craft with `analyze_reference.py`, but pitch something original.
 - **Song** with a clear build and drop. Optional: the hook text, a location title and the creator handle.
 - **Length:** 30–60 s. Go shorter when the footage is thin (the playbook covers the trade-offs).
 
@@ -62,6 +65,30 @@ python3 scripts/curate.py --out casting --set "CLIP_001.mp4=hook:laughing face i
 ```
 Re-open the board to confirm. Then tell the user your key picks and *why*, plus the shoot list.
 
+## 2b. Creative director: pitch an original concept (do this before rendering)
+```bash
+python3 scripts/concept_pitch.py casting/casting.json --place "Mamon Island" --music song.mp3
+```
+It scores every concept against the footage (colour bands, photo count, time span, moving-camera clips, faces, cast
+characters...) and writes `casting/pitch.md` with the **top 3 pitches**. Each pitch has a logline, why it fits, original hook
+lines, a signature move, a sound motif, the grade, creative twists and the exact command. Original concepts get a small edge
+over the two reference-derived engines.
+
+**Your job:**
+1. Find the trip's **one sentence** ("strangers became family", "every colour of the island").
+2. Choose or adapt the concept that serves it, or invent a new one (`creative-bible.md` explains how).
+3. Present the 2–3 pitches to the user in a few lines each, with your recommendation, and let them choose.
+
+| `--concept` | Idea | Signature |
+|---|---|---|
+| `colour` | The trip through the colour wheel | Rainbow palette-sweep hook, colour-gradient match cuts, colour-name chapters |
+| `rewind` | Open on the ending, rewind the day, live it forward, full circle | Reverse stutter montage, newest to oldest; tape-stop and rewind SFX |
+| `countdown` | 10 → 1; the drop is #1 | Giant accelerating numerals, a heartbeat intro |
+| `filmroll` | A 35 mm roll of stills burns out into living footage on the drop | Film rails, frame counter, a shutter click on every beat |
+| `onetake` | One continuous camera move | Direction-locked match on action; whip-spins to turn |
+| `characters` | Meet the crew | Freeze-frame name cards (cast `FILE=char:NAME` in review) |
+| `pulse`, `day` | The engines learned from the two reference reels | See section 3 |
+
 ## 3. Story engines (know them so you can explain and steer)
 **pulse:**
 1. White fade-in on the opener.
@@ -92,8 +119,9 @@ Re-open the board to confirm. Then tell the user your key picks and *why*, plus 
 
 ## 4. Render
 ```bash
-python3 scripts/build_edit.py --casting casting/casting.json --music song.mp3 --story day --out reel.mp4 --plan-only
-python3 scripts/build_edit.py --casting casting/casting.json --music song.mp3 --story day --out reel.mp4 \
+python3 scripts/build_edit.py --casting casting/casting.json --music song.mp3 --concept colour --out reel.mp4 --plan-only
+python3 scripts/build_edit.py --casting casting/casting.json --music song.mp3 --concept colour --out reel.mp4 \
+   [--concept pulse|day|colour|rewind|countdown|filmroll|onetake|characters] [--count 7] [--no-labels] \
    [--hook-text "A whole day with strangers from around the world"] [--title "Mamon Island"] [--bug "@handle"] \
    [--grade pulse|day|teal-orange|natural|none] [--grade-ref ref/report.json] [--film] \
    [--natsound] [--match-cuts] [--simple] [--no-sfx] [--no-gap] \
@@ -104,7 +132,7 @@ Always run `--plan-only` first. Check the BPM, the drop time and `reel.plan.json
 | Area | What you get | Flags |
 |---|---|---|
 | **Cutting** | Beat and half-beat grid (~80 % sync, like both references); flash bursts with ease-out; **speed ramps** (2.5× into a 0.5× slow-motion peak on the beat, preferring `slowmo` clips); **match on action** (movement keeps flowing the same way across cuts) | `--match-cuts`, `--simple` |
-| **VFX** | Push-in/Ken Burns, zoom punch, decaying **shake**, white pop, **zoom-through**, whip-spin with motion blur, **RGB split**, cinematic bars, **white flash frames**, warm **light leak**, white or black fades | built in |
+| **VFX** | Push-in/Ken Burns, zoom punch, decaying **shake**, white pop, **zoom-through**, whip-spin with motion blur, **RGB split**, cinematic bars, **white flash frames**, warm **light leak**, white or black fades; storytelling devices **reverse**, **stutter** (8 fps), **freeze-frame**, **mono**, **dim**, **postcard** frame, **film-roll** rails | built in, used by concepts |
 | **Film texture** | Halation glow on highlights, grain, vignette | `--film` |
 | **Text** | Kinetic **hook text** (first ~2.8 s) and a spaced **location title**, inside the Reels safe zone (centred 1080×1420), Inter ExtraBold | `--hook-text`, `--title`, `--font` |
 | **Sound design** | Whoosh (peaks on the cut), **riser → impact** at the drop, splash, **reverse swell** into white flashes and leaks, **shutter click** on photo bursts, **the gap** before the drop, underwater **muffle** and filter opening, **J-cut natural sound** (real laughs and splashes lead their picture by 0.25 s, ducked 12 dB; the hook and finale at −4 dB), a limiter, a **−14 LUFS / −1 dBTP master** | `--natsound`, `--no-sfx`, `--no-gap` |
@@ -129,23 +157,26 @@ Exit code 1 means not deliverable. On the contact sheet, check by eye that:
 
 ## 6. After changing any script
 ```bash
-python3 scripts/selftest.py      # 138 checks, null outputs only, no rendering; exit 0 = all good
+python3 scripts/selftest.py      # ~670 checks, null outputs only, no rendering; exit 0 = all good
 ```
-It validates every grade, effect and effect stack, the film and text pass, the full sound graph (and that the
-master lands at −14 LUFS / −1 dBTP), and both story planners across seeds and options on a synthetic casting:
+It validates every grade, effect and effect stack (a filter chain that would hang a render counts as a failure), every
+text style, the full sound graph with all 9 SFX (and that the master lands at −14 LUFS / −1 dBTP), and **all 8
+concepts** across seeds and options on a synthetic casting:
 - the timeline is gap-free and the exact length;
 - the key roles are placed;
 - the drop lands on the beat;
 - no negative source times;
-- every SFX sits inside the timeline.
+- every SFX and text sits inside the timeline, and only known effects are used;
+- concept-specific checks: countdown numerals 10→1, a name card per character, the rewind montage runs newest → oldest.
 
 ## Learning a new style
 ```bash
 python3 scripts/analyze_reference.py reference.mp4 --out ref_analysis
 ```
 It reports cuts and bursts, tempo and drop, beat sync, flash frames, whips, muffled stretches, likely SFX hits, the
-colour grade by quarter, and contact sheets. Write `reference/<name>-breakdown.md`. If the structure is new, add
-a `plan_<story>()` to `build_edit.py` (follow the existing two), then run `selftest.py`.
+colour grade by quarter, and contact sheets. Write `reference/<name>-breakdown.md`: what can we *learn* from it?
+Then turn the lesson into something new. Add or extend a concept in `scripts/concepts.py` (`creative-bible.md` explains
+how), and add its expected roles to `selftest.py`. Never ship a clone of the reference.
 
 ## Requirements
 - `ffmpeg`/`ffprobe` (libx264, drawtext, loudnorm, ebur128).
