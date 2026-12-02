@@ -1,29 +1,41 @@
 #!/usr/bin/env python3
-"""Build a "Pulse travel edit" from a folder of clips and a music track.
+"""Build a cinematic travel hype edit from a casting (curate.py) or tagged clips, plus a song.
 
-Structure (scaled to the song's tempo and drop):
-  OPEN (fade from white + push-in)  ->  3 PULSE BURSTS (2-frame flashes that ease out
-  onto a hero hold)  ->  BARS-IN PAUSE  ->  DROP (hard cut + punch zoom on the beat)
-  ->  BODY (cuts on the beat grid, mini flash bursts every few bars, one spin
-  transition, low-pass audio on underwater shots)  ->  OUTRO hold + fade to white.
+Two story engines, both measured from real reference reels:
 
-Clip tags come from the filename prefix (case-insensitive):
-  ocean_*  people_*  place_*  action_*  hero_*  underwater_* (also counts as ocean, adds audio dip)
-Untagged clips are used anywhere.
+  --story pulse  (Maldives reel)  "the teaser"
+      OPEN (white fade, push-in) -> 3 PULSE BURSTS ocean/people/place (2-frame flashes easing out onto
+      hero holds) -> BARS-IN PAUSE -> DROP (hard cut, punch, impact) -> BODY on the beat grid (mini bursts,
+      spin, underwater low-pass) -> OUTRO + fade to white.
+
+  --story day    (Mamon Island reel)  "a day in the life, told in order"
+      COLD-OPEN HOOK (a face in the lens) -> ARRIVAL montage (1 cut per beat, in shooting order) -> the
+      PLUNGE (jump, white flash, splash) -> UNDERWATER sequence (slow 2-beat cuts, music muffled) -> the
+      filter OPENS as we surface -> DROP -> CHAPTERS the gang / the island / the water / golden hour, split
+      by WHITE FLASH frames + whooshes (one whip-spin) -> FINALE group shot + fade to black. The colour
+      warms and airs out through the day.
+
+Sound design (sound_design.py): synthesised whooshes, riser, impact, splash; muffled/opening filters.
+Grading (grading.py): presets 'pulse', 'day' (time-of-day arc), 'natural', 'none', or --grade-ref report.json.
 
 Usage:
-  python3 build_edit.py --clips DIR --music song.mp3 --out edit.mp4
-        [--size 1080x1920] [--fps 30] [--length 60] [--drop SEC] [--bpm N]
-        [--seed 1] [--no-grade] [--plan-only]
+  python3 build_edit.py --casting casting/casting.json --music song.mp3 --out reel.mp4 [--story pulse|day]
+        [--size 1080x1920] [--fps 30] [--length 60] [--drop SEC] [--bpm N] [--music-offset SEC]
+        [--grade pulse|day|natural|none] [--grade-ref report.json] [--no-sfx] [--bug "@handle"]
+        [--seed 1] [--plan-only]
+  (--clips DIR with filename-tagged clips still works: ocean_ people_ place_ action_ hero_ underwater_)
 """
 import argparse, json, os, random, shutil, subprocess, sys, tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import grading, sound_design  # noqa: E402
+
 VIDEO_EXT = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm")
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff")
 TAGS = ("ocean", "people", "place", "action", "hero", "underwater")
-GRADE = "eq=contrast=1.06:saturation=1.22:gamma=1.02,colorbalance=bs=0.05:bm=0.03:rh=0.04:rm=0.02"
 
 
-def sh(cmd, quiet=True):
+def sh(cmd):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         sys.stderr.write(" ".join(cmd) + "\n" + r.stderr[-2000:])
@@ -32,8 +44,8 @@ def sh(cmd, quiet=True):
 
 
 def duration(path):
-    r = sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", path])
-    return float(r.stdout.strip())
+    return float(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1",
+                     path]).stdout.strip())
 
 
 def has_video(path):
@@ -50,73 +62,76 @@ def analyse_music(path, bpm=None, drop=None):
     except ImportError:
         librosa = None
     total = duration(path)
+    rms = None
     if librosa is None:
         if not bpm:
             raise SystemExit("librosa is not installed: pip install librosa, or pass --bpm (and --drop)")
         beats = np.arange(0, total, 60.0 / bpm)
-        rms = None
     else:
         wav = tempfile.mktemp(suffix=".wav")
         sh(["ffmpeg", "-v", "error", "-y", "-i", path, "-vn", "-ac", "1", "-ar", "22050", wav])
         y, sr = librosa.load(wav, sr=22050, mono=True)
         os.remove(wav)
-        if bpm:
-            _, b = librosa.beat.beat_track(y=y, sr=sr, bpm=bpm)
-        else:
-            _, b = librosa.beat.beat_track(y=y, sr=sr)
+        _, b = librosa.beat.beat_track(y=y, sr=sr, bpm=bpm) if bpm else librosa.beat.beat_track(y=y, sr=sr)
         beats = librosa.frames_to_time(b, sr=sr)
         rms = librosa.feature.rms(y=y, hop_length=sr // 2)[0]
         rms = rms / (rms.max() or 1)
     if len(beats) < 8:
-        bp = bpm or 120
-        beats = np.arange(0, total, 60.0 / bp)
+        beats = np.arange(0, total, 60.0 / (bpm or 120))
     period = float(np.median(np.diff(beats)))
-    # extend the grid evenly past the last detected beat
     while beats[-1] + period < total:
         beats = np.append(beats, beats[-1] + period)
-    if drop is None and rms is not None:
-        best = -1
-        for i in range(12, len(rms) - 8):  # drop not before 6 s
+    while beats[0] - period > -0.05:  # extend the grid back to the start of the song
+        beats = np.insert(beats, 0, max(0.0, beats[0] - period))
+    if drop is None and rms is not None and len(rms) > 24:
+        best, di = -1, 12
+        for i in range(12, len(rms) - 8):  # not before 6 s
             s = rms[i:i + 8].mean() - rms[i - 8:i].mean()
             if s > best:
                 best, drop, di = s, i * 0.5, i
-        # the drop's first hit often comes a bit before the sustained loud part: walk back to it
-        level = rms[di:di + 8].mean()
+        level = rms[di:di + 8].mean()  # walk back to the first loud hit of the drop
         for k in range(di - 1, max(0, di - 8), -1):
             if rms[k] >= 0.85 * level:
                 drop = k * 0.5
     if drop is None:
-        drop = min(16 * period * 2, total / 3)  # fallback: after 8 bars
+        drop = min(32 * period, total / 3)
     drop = float(beats[np.argmin(abs(beats - drop))])
     return {"beats": [float(x) for x in beats], "period": period, "drop": drop, "total": total,
             "bpm": round(60 / period, 1)}
 
 
 # ---------------------------------------------------------------- clip pool
-IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff")
-# which casting roles may fill each kind of slot, best first
 SLOT_ROLES = {"flash": ("flash", "body", "reserve"), "ease": ("flash", "body", "reserve"),
               "breath": ("body", "flash", "reserve"), "body": ("body", "flash", "reserve")}
+# roles each story actually places; the others go back to the body pool
+STORY_ROLES = {"pulse": {"opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop", "outro"},
+               "day": {"hook", "opener", "drop", "finale", "hero_people", "hero_place", "hero_ocean"}}
 
 
 def purity(tags, want):
-    """How cleanly a shot belongs to the burst theme (2 = pure, 1 = shared, 0 = off-theme)."""
+    """How cleanly a shot belongs to a theme (2 = pure, 1 = shared, 0 = off-theme)."""
     if not want:
         return 0
     w = want[0]
     if w in ("ocean", "underwater"):
         return 2 if "underwater" in tags else (1 if "ocean" in tags and "people" not in tags else 0)
+    if w == "surface":  # ocean life above water (water play, boats)
+        return 2 if "ocean" in tags and "underwater" not in tags else 0
+    if w == "arrival":
+        return 2 if ("place" in tags or "ocean" in tags) and "underwater" not in tags else (
+            1 if "underwater" not in tags else 0)
     if w == "people":
         return 2 if "people" in tags and "underwater" not in tags else 0
     if w == "place":
         return 2 if "place" in tags and "people" not in tags else (1 if "place" in tags else 0)
+    if w == "golden":
+        return 2 if "golden" in tags else 0
     return 1 if w in tags else 0
 
 
 class Pool:
-    def __init__(self, folder, rng, casting=None):
-        self.rng = rng
-        self.clips = []
+    def __init__(self, folder, rng, casting=None, story="pulse"):
+        self.rng, self.story, self.clips = rng, story, []
         if casting:
             for r in json.load(open(casting))["items"]:
                 if r["role"] == "reject" or not os.path.exists(r["path"]):
@@ -125,58 +140,60 @@ class Pool:
                 tags = set(r["tags"])
                 if "underwater" in tags:
                     tags.add("ocean")
+                role = r["role"]
+                if role not in STORY_ROLES[story] and role not in ("flash", "body", "reserve"):
+                    role = "flash" if img or r["duration"] < 1 else "body"
                 self.clips.append({"path": r["path"], "dur": 3600.0 if img else r["duration"], "tags": tags,
-                                   "used": [], "role": r["role"], "image": img, "best_t": r.get("best_t", 0),
-                                   "peak_t": r.get("peak_motion_t", 0)})
+                                   "used": [], "role": role, "image": img, "best_t": r.get("best_t", 0),
+                                   "peak_t": r.get("peak_motion_t", 0), "taken": r.get("taken", 0)})
             if not self.clips:
                 raise SystemExit("casting has no usable items")
             return
         for f in sorted(os.listdir(folder)):
             p = os.path.join(folder, f)
-            if f.lower().endswith(VIDEO_EXT) and has_video(p):
-                d = duration(p)
-                if d < 0.3:
-                    continue
-                low = f.lower()
-                tags = {t for t in TAGS if low.startswith(t + "_") or f"_{t}_" in low or low.startswith(t + "-")}
-                if "underwater" in tags:
-                    tags.add("ocean")
-                self.clips.append({"path": p, "dur": d, "tags": tags, "used": [], "role": None, "image": False,
-                                   "best_t": None, "peak_t": None})
+            low = f.lower()
+            if not (low.endswith(VIDEO_EXT) and has_video(p)):
+                continue
+            d = duration(p)
+            if d < 0.3:
+                continue
+            tags = {t for t in TAGS if low.startswith(t + "_") or f"_{t}_" in low or low.startswith(t + "-")}
+            if "underwater" in tags:
+                tags.add("ocean")
+            self.clips.append({"path": p, "dur": d, "tags": tags, "used": [], "role": None, "image": False,
+                               "best_t": None, "peak_t": None, "taken": os.path.getmtime(p)})
         if not self.clips:
             raise SystemExit(f"no video clips found in {folder}")
-        self.order = {}
 
-    def pick(self, want=(), avoid_last=None, role=None, kind=None):
-        if role:  # a role the curator (and review) cast: use it once, then fall back
+    def count(self, theme):
+        return sum(1 for c in self.clips if purity(c["tags"], (theme,)) == 2)
+
+    def pick(self, want=(), avoid_last=None, role=None, kind=None, need=0.0):
+        if role:
             rc = [c for c in self.clips if c["role"] == role and not c["used"]]
             if rc:
                 return rc[0]
+        chrono = self.story == "day"
         if kind in SLOT_ROLES and any(c["role"] for c in self.clips):
             roles = SLOT_ROLES[kind]
-            rc = [c for c in self.clips if c["role"] in roles and c is not avoid_last
-                  and (not want or c["tags"] & set(want))]
+            rc = [c for c in self.clips if c["role"] in roles and c is not avoid_last]
+            rc = [c for c in rc if c["dur"] >= need] or rc  # long enough for the slot
             if kind in ("body", "breath"):
                 rc = [c for c in rc if not c["image"]] or rc
             if rc:
-                # theme purity first (a burst stays on one theme, like the reference), then role, then freshness
-                pur = (lambda c: purity(c["tags"], want)) if kind in ("flash", "ease", "breath") else (lambda c: 0)
-                return sorted(rc, key=lambda c: (-pur(c), roles.index(c["role"]),
-                                                 len(c["used"]), self.rng.random()))[0]
-        cands = [c for c in self.clips if c["tags"] & set(want)] if want else []
-        if not cands:
-            cands = [c for c in self.clips if not c["tags"]] or self.clips
-            if want:
-                # fall back to any clip if nothing is tagged that way
-                cands = self.clips
-        cands = sorted(cands, key=lambda c: (len(c["used"]), self.rng.random()))
+                pur = (lambda c: purity(c["tags"], want)) if want else (lambda c: 0)
+                tail = (lambda c: c["taken"]) if chrono else (lambda c: self.rng.random())
+                return sorted(rc, key=lambda c: (-pur(c), len(c["used"]), roles.index(c["role"]), tail(c)))[0]
+        cands = [c for c in self.clips if purity(c["tags"], want) > 0] if want else []
+        cands = cands or self.clips
+        cands = [c for c in cands if c["dur"] >= need] or cands
+        cands = sorted(cands, key=lambda c: (-purity(c["tags"], want), len(c["used"]), self.rng.random()))
         for c in cands:
             if c is not avoid_last:
                 return c
         return cands[0]
 
     def window(self, clip, length, prefer_middle=False, moment=None):
-        """Pick a source start that avoids windows already used in this clip."""
         if clip["image"]:
             clip["used"].append((0, length))
             return 0.0
@@ -200,7 +217,7 @@ class Pool:
         return s
 
 
-# ---------------------------------------------------------------- planning
+# ---------------------------------------------------------------- planning helpers
 def ease_out_frames(n_steps, start=3, growth=1.2):
     out, f = [], float(start)
     for _ in range(n_steps):
@@ -209,114 +226,182 @@ def ease_out_frames(n_steps, start=3, growth=1.2):
     return out
 
 
-def plan(music, pool, fps, length, rng):
+class Planner:
+    def __init__(self, pool, fps, rng):
+        self.pool, self.fps, self.rng, self.segs, self.events = pool, fps, rng, [], []
+        self.muffle, self.opening = [], []
+
+    @property
+    def t(self):
+        return self.segs[-1]["t"] + self.segs[-1]["frames"] / self.fps if self.segs else 0.0
+
+    def add(self, t0, t1, want=(), fx=(), kind="shot", middle=False, role=None):
+        F = lambda x: int(round(x * self.fps))
+        f0, f1 = F(t0), F(t1)
+        if f1 - f0 < 1:
+            return None
+        last = self.segs[-1]["clip"] if self.segs else None
+        n = f1 - f0
+        c = self.pool.pick(want, avoid_last=last, role=role, kind=kind, need=n / self.fps)
+        moment = None
+        if role and c.get("role") == role:
+            moment = max(0.0, (c["peak_t"] or 0) - 0.12) if role == "drop" else c["best_t"]
+        elif c.get("best_t") is not None and kind in ("hold", "breath", "body"):
+            moment = c["best_t"]
+        src = self.pool.window(c, n / self.fps, prefer_middle=middle, moment=moment)
+        fx = list(fx)
+        if c["image"] and kind not in ("flash", "ease") and "pushin" not in fx:
+            fx.append("pushin")
+        seg = {"t": f0 / self.fps, "frames": n, "clip": c, "src": round(src, 3), "fx": fx, "kind": kind,
+               "tags": sorted(c["tags"]), "role": role}
+        self.segs.append(seg)
+        return seg
+
+    def white_flash(self, frames=2, sfx=("whoosh",)):
+        t0 = self.t
+        self.segs.append({"t": t0, "frames": frames, "clip": None, "src": 0, "fx": [], "kind": "whiteflash",
+                          "tags": [], "role": None})
+        for s in sfx:
+            self.events.append((t0, s))
+
+    def burst(self, n, want=(), sfx=True):
+        if sfx:
+            self.events.append((self.t, "whoosh"))
+        for _ in range(n):
+            self.add(self.t, self.t + 2 / self.fps, want, kind="flash")
+
+    def grid_cuts(self, start, end, beats, want, pattern, burst_every=16, fx_at=None):
+        """Cut from start to end on the half-beat grid; optional mini bursts every N half-beats."""
+        grid = [b for b in beats if start - 1e-3 <= b <= end + 1e-3]
+        half = sorted(set([round(b, 4) for b in grid] + [round((a + b) / 2, 4) for a, b in zip(grid, grid[1:])]))
+        if not half or half[0] > start + 1e-3:
+            half = [start] + half
+        if half[-1] < end - 1e-3:
+            half.append(end)
+        i, since = 0, 0
+        while i < len(half) - 1:
+            t0 = max(half[i], self.t)
+            if burst_every and since >= burst_every and self.rng.random() < 0.7:
+                self.burst(self.rng.choice([6, 7, 8]), want)
+                while i < len(half) - 1 and half[i] <= self.t + 0.05:
+                    i += 1
+                since = 0
+                continue
+            j = min(i + self.rng.choice(pattern), len(half) - 1)
+            fx = fx_at.pop(0) if fx_at else []
+            if "spin" in fx:
+                self.events.append((t0, "whoosh"))
+            self.add(t0, half[j], want, fx=fx, kind="body")
+            since += j - i
+            i = j
+
+
+# ---------------------------------------------------------------- story: pulse (Maldives)
+def plan_pulse(music, pool, fps, length, rng):
     beats, period, drop = music["beats"], music["period"], music["drop"]
     end_t = min(length, music["total"])
     if drop > end_t - 6:
         drop = beats[max(0, len([b for b in beats if b < end_t * 0.3]) - 1)]
-    segs = []  # (start_sec, dur_frames, clip, fx, kind)
-    F = lambda t: int(round(t * fps))
-
-    def add(t0, t1, want, fx=(), kind="shot", middle=False, role=None):
-        f0, f1 = F(t0), F(t1)
-        if f1 - f0 < 1:
-            return
-        last = segs[-1]["clip"] if segs else None
-        c = pool.pick(want, avoid_last=last, role=role, kind=kind)
-        n = f1 - f0
-        moment = None
-        if c.get("role") == role and role:
-            moment = max(0.0, c["peak_t"] - 0.12) if role == "drop" else c["best_t"]
-        elif c.get("best_t") is not None and kind in ("hold", "breath", "body"):
-            moment = c["best_t"]
-        src = pool.window(c, n / fps, prefer_middle=middle, moment=moment)
-        fx = list(fx)
-        if c["image"] and kind not in ("flash", "ease") and "pushin" not in fx:
-            fx.append("pushin")  # Ken Burns so stills breathe
-        segs.append({"t": f0 / fps, "frames": n, "clip": c, "src": round(src, 3), "fx": fx, "kind": kind,
-                     "tags": sorted(c["tags"]), "role": role})
-
-    # ---- intro: open, 3 bursts, bars pause, all before the drop
+    P = Planner(pool, fps, rng)
     themes = [("ocean", "underwater"), ("people",), ("place",)]
-    open_end = min(drop * 0.08 + 0.6, 1.6)
-    open_end = max(open_end, 0.6)
-    add(0, open_end, ("hero", "place"), fx=("fadein_white", "pushin"), kind="open", middle=True, role="opener")
+    open_end = max(0.6, min(drop * 0.08 + 0.6, 1.6))
+    P.add(0, open_end, ("place",), fx=("fadein_white", "pushin"), kind="open", middle=True, role="opener")
     pause_len = min(max(2 * period, 0.8), 1.6)
-    pause_start = drop - pause_len
-    usable = pause_start - open_end
+    usable = drop - pause_len - open_end
     n_bursts = 3 if usable > 7 else (2 if usable > 4 else 1)
     slot = usable / n_bursts
-    t = open_end
     for i in range(n_bursts):
         want = themes[i % 3]
         slot_end = open_end + slot * (i + 1)
         ease = ease_out_frames(6)
         ease_t = sum(ease) / fps
-        # reference: ~1.7 s of 2-frame flashes, ~0.9 s ease-out, ~1.5 s hero hold
         flash_t = max(0.4, min(1.8, slot - 1.2 - ease_t))
         n_flash = max(4, int(flash_t * fps / 2))
         hold_t = slot - n_flash * 2 / fps - ease_t
-        if hold_t > 2.4:  # too long for one hold: add a breathing shot first
-            extra_end = t + n_flash * 2 / fps + ease_t + (hold_t - 1.6)
-        else:
-            extra_end = None
-        for _ in range(n_flash):
-            add(t, t + 2 / fps, want, kind="flash")
-            t = segs[-1]["t"] + segs[-1]["frames"] / fps
+        extra_end = P.t + n_flash * 2 / fps + ease_t + (hold_t - 1.6) if hold_t > 2.4 else None
+        P.burst(n_flash, want)
         for fr in ease:
-            add(t, t + fr / fps, want, kind="ease")
-            t = segs[-1]["t"] + segs[-1]["frames"] / fps
-        if extra_end and extra_end > t + 0.3:
-            add(t, extra_end, want, kind="breath", middle=True)
-            t = segs[-1]["t"] + segs[-1]["frames"] / fps
-        add(t, slot_end, ("hero",) + want, fx=("pushin",), kind="hold", middle=True, role=f"hero_{want[0]}")
-        t = slot_end
-    add(t, drop, ("people", "action", "hero"), fx=("bars",), kind="pause", middle=True, role="pause")
-
-    # ---- body on the beat grid
+            P.add(P.t, P.t + fr / fps, want, kind="ease")
+        if extra_end and extra_end > P.t + 0.3:
+            P.add(P.t, extra_end, want, kind="breath", middle=True)
+        P.add(P.t, slot_end, ("hero",) + want, fx=("pushin",), kind="hold", middle=True, role=f"hero_{want[0]}")
+    P.add(P.t, drop, ("people",), fx=("bars",), kind="pause", middle=True, role="pause")
+    P.events += [(drop, "riser"), (drop, "impact")]
     outro_len = min(max(4 * period, 2.0), 3.0)
     body_end = end_t - outro_len
-    grid = [b for b in beats if drop <= b <= body_end]
-    half = sorted(set([round(b, 4) for b in grid] + [round((a + b) / 2, 4) for a, b in zip(grid, grid[1:])]))
-    i = 0
-    beats_since_burst = 0
-    spin_done = False
-    first = True
-    pattern = [2, 2, 1, 2, 3, 2, 4, 1, 2, 2]  # in half-beats: mostly 1 beat, some fast, some long
-    while i < len(half) - 1:
-        t0 = half[i]
-        if not first and beats_since_burst >= 16 and rng.random() < 0.7:  # mini burst every ~4 bars
-            n = rng.choice([6, 7, 8])
-            for _ in range(n):
-                add(t0, t0 + 2 / fps, (), kind="flash")
-                t0 = segs[-1]["t"] + segs[-1]["frames"] / fps
-            # land the burst on the next grid point
-            while i < len(half) - 1 and half[i] <= t0 + 0.05:
-                i += 1
-            beats_since_burst = 0
-            continue
-        step = rng.choice(pattern)
-        j = min(i + step, len(half) - 1)
-        t1 = half[j]
-        fx = []
-        want = ("action", "ocean", "place", "people")
-        if first:
-            fx, want = ["punch", "popflash"], ("action",)
-            first = False
-        elif not spin_done and t0 > drop + (body_end - drop) * 0.6:
-            fx, spin_done = ["spin"], True
-        add(t0, t1, want, fx=fx, kind="body", role="drop" if "punch" in fx else None)
-        beats_since_burst += (j - i) / 2
-        i = j
-    t = segs[-1]["t"] + segs[-1]["frames"] / fps
-    add(t, end_t, ("hero", "people"), fx=("fadeout_white",), kind="outro", middle=True, role="outro")
-    return segs, drop, end_t
+    P.add(drop, drop + 2 * period, ("action",), fx=["punch", "popflash"], kind="body", role="drop")
+    spin_at = drop + (body_end - drop) * 0.6
+    P.grid_cuts(P.t, spin_at, beats, ("action",), [2, 2, 1, 2, 3, 2, 4, 1, 2, 2])
+    P.grid_cuts(P.t, body_end, beats, ("action",), [2, 2, 1, 2, 3, 2, 4, 1, 2, 2], fx_at=[["spin"]])
+    for s in P.segs:
+        if s["kind"] == "body" and "underwater" in s["tags"]:
+            P.muffle.append((s["t"], s["t"] + s["frames"] / fps))
+    P.add(P.t, end_t, ("people",), fx=("fadeout_white",), kind="outro", middle=True, role="outro")
+    return P, drop, end_t
+
+
+# ---------------------------------------------------------------- story: day (Mamon Island)
+def plan_day(music, pool, fps, length, rng):
+    beats, period, drop = music["beats"], music["period"], music["drop"]
+    end_t = min(length, music["total"])
+    if drop > end_t - 15:
+        drop = beats[max(0, len([b for b in beats if b < end_t * 0.33]) - 1)]
+    P = Planner(pool, fps, rng)
+    on_beat = lambda x: min(beats, key=lambda b: abs(b - x))
+    # 1. cold-open hook: a face in the lens, ~2 beats
+    hook_end = on_beat(max(0.8, 2 * period))
+    P.add(0, hook_end, ("people",), kind="hook", middle=True, role="hook")
+    # 2. arrival montage, then the plunge; the underwater sequence fills the run-up to the drop
+    has_uw = pool.count("underwater") >= 2
+    under_len = min(max(0.42 * (drop - hook_end), 3.0), 9.0) if has_uw else 0.0
+    plunge_at = on_beat(drop - under_len) if has_uw else drop
+    P.add(P.t, P.t + period, ("arrival",), kind="body", role="opener")
+    if plunge_at - P.t > period * 1.5:
+        P.grid_cuts(P.t, plunge_at - period, beats, ("arrival",), [2, 2, 2, 1, 3], burst_every=0)
+        P.add(P.t, plunge_at, ("action",), kind="body")  # the jump into the water
+    if has_uw:
+        P.white_flash(2, sfx=("whoosh", "splash"))
+        uw_start = P.t
+        P.grid_cuts(P.t, drop, beats, ("underwater",), [4, 4, 3, 4], burst_every=0)  # slow, dreamy
+        open_len = min(1.6, 3 * period)
+        P.muffle.append((uw_start, drop - open_len))
+        P.opening.append((drop - open_len, drop))
+    P.events += [(drop, "riser"), (drop, "impact")]
+    # 3. DROP
+    P.add(drop, drop + 2 * period, ("action",), fx=["punch", "popflash"], kind="body", role="drop")
+    # 4. chapters split by white flashes; one whip-spin into the island chapter
+    finale_len = min(max(5 * period, 2.5), 3.5)
+    chapters = [("people", "hero_people"), ("place", "hero_place"), ("surface", "hero_ocean")]
+    if pool.count("golden") >= 2:
+        chapters.append(("golden", None))
+    avail = drop + 2 * period, end_t - finale_len
+    weights = [max(3, min(12, pool.count(th))) for th, _ in chapters]
+    span = avail[1] - avail[0]
+    t_chap = avail[0]
+    for k, ((theme, hero), w) in enumerate(zip(chapters, weights)):
+        c_end = on_beat(t_chap + span * w / sum(weights)) if k < len(chapters) - 1 else avail[1]
+        if k > 0:
+            if theme == "place":
+                P.events.append((P.t, "whoosh"))
+                P.add(P.t, P.t + 2 * period, (theme,), fx=["spin"], kind="body", role=hero)
+            else:
+                P.white_flash(2)
+                P.add(P.t, P.t + 2 * period, (theme,), kind="hold", role=hero)
+        elif hero:
+            P.add(P.t, P.t + 2 * period, (theme,), kind="hold", role=hero)
+        P.grid_cuts(P.t, c_end, beats, (theme,), [2, 2, 1, 2, 2, 3, 2], burst_every=20)
+        t_chap = c_end
+    # 5. finale: the whole gang, fade to black
+    P.white_flash(2)
+    P.add(P.t, end_t, ("people",), fx=("fadeout_black",), kind="outro", middle=True, role="finale")
+    return P, drop, end_t
 
 
 # ---------------------------------------------------------------- rendering
-def vf_for(seg, W, H, fps, grade):
+def vf_for(seg, W, H, fps, grade_f, bug):
     n = seg["frames"]
-    base = [f"scale={W}:{H}:force_original_aspect_ratio=increase", f"crop={W}:{H}", "setsar=1", f"fps={fps}"]
+    base = [f"scale={W}:{H}:force_original_aspect_ratio=increase", f"crop={W}:{H}", "setsar=1", f"fps={fps}",
+            "tpad=stop_mode=clone:stop=-1"]  # never deliver fewer frames than planned (keeps music sync)
     fx = seg["fx"]
     if "pushin" in fx:
         base.append(f"zoompan=z='1+0.0016*on':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={fps}")
@@ -324,53 +409,64 @@ def vf_for(seg, W, H, fps, grade):
         base.append(f"zoompan=z='max(1.0,1.18-0.03*on)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={W}x{H}:fps={fps}")
     if "spin" in fx:
         k = min(8, n)
-        base += [f"scale={int(W*1.6)//2*2}:{int(H*1.6)//2*2}",
-                 f"rotate=a='if(lt(n,{k}),({k}-n)/{k}*PI*0.7,0)':fillcolor=black",
-                 f"crop={W}:{H}", f"tmix=frames=3"]
-    if grade:
-        base.append(GRADE)
+        base += [f"scale={int(W * 1.6) // 2 * 2}:{int(H * 1.6) // 2 * 2}",
+                 f"rotate=a='if(lt(n,{k}),({k}-n)/{k}*PI*0.7,0)':fillcolor=black", f"crop={W}:{H}", "tmix=frames=3"]
+    if grade_f:
+        base.append(grade_f)
     if "bars" in fx:
         bh = int(H * 0.12)
         base += [f"drawbox=x=0:y=0:w={W}:h={bh}:color=black:t=fill",
-                 f"drawbox=x=0:y={H-bh}:w={W}:h={bh}:color=black:t=fill"]
+                 f"drawbox=x=0:y={H - bh}:w={W}:h={bh}:color=black:t=fill"]
     if "popflash" in fx:
         base.append("eq=brightness=0.35:enable='lt(n,2)'")
+    k = max(2, min(n - 1, int(fps * 0.7)))
     if "fadein_white" in fx:
-        base.append(f"fade=t=in:s=0:n={max(2, min(n - 1, int(fps * 0.7)))}:color=white")
+        base.append(f"fade=t=in:s=0:n={k}:color=white")
     if "fadeout_white" in fx:
-        k = max(2, min(n - 1, int(fps * 0.7)))
         base.append(f"fade=t=out:s={n - k}:n={k}:color=white")
+    if "fadeout_black" in fx:
+        k = max(2, min(n - 1, int(fps * 1.0)))
+        base.append(f"fade=t=out:s={n - k}:n={k}:color=black")
+    if bug:
+        txt = bug.replace(":", "\\:").replace("'", "")
+        base.append(f"drawtext=text='{txt}':fontcolor=white@0.6:fontsize={max(14, H // 70)}:"
+                    f"x=w-tw-{W // 30}:y=(h-th)/2")
     return ",".join(base)
 
 
-def render(segs, music, args, W, H, drop, end_t):
+def render(P, args, W, H, drop, end_t):
     tmp = tempfile.mkdtemp(prefix="pulse_")
     listing = []
-    for k, s in enumerate(segs):
+    for k, s in enumerate(P.segs):
         out = os.path.join(tmp, f"s{k:04d}.mp4")
-        inp = (["-loop", "1", "-framerate", str(args.fps), "-i", s["clip"]["path"]] if s["clip"]["image"]
-               else ["-ss", str(s["src"]), "-i", s["clip"]["path"]])
-        sh(["ffmpeg", "-v", "error", "-y"] + inp + ["-an",
-            "-vf", vf_for(s, W, H, args.fps, not args.no_grade), "-frames:v", str(s["frames"]),
+        if s["clip"] is None:  # white flash frame
+            inp, vf = ["-f", "lavfi", "-i", f"color=c=white:s={W}x{H}:r={args.fps}"], "setsar=1"
+        else:
+            inp = (["-loop", "1", "-framerate", str(args.fps), "-i", s["clip"]["path"]] if s["clip"]["image"]
+                   else ["-ss", str(s["src"]), "-i", s["clip"]["path"]])
+            if args.grade_ref:
+                gf = grading.grade_from_report(args.grade_ref)
+            else:
+                gf = grading.grade_filter(args.grade, arc=s["t"] / max(end_t, 1e-6))
+            vf = vf_for(s, W, H, args.fps, gf, args.bug)
+        sh(["ffmpeg", "-v", "error", "-y"] + inp + ["-an", "-vf", vf, "-frames:v", str(s["frames"]),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(args.fps), out])
         listing.append(f"file '{out}'")
         if k % 25 == 0:
-            print(f"  rendered {k + 1}/{len(segs)} segments", flush=True)
+            print(f"  rendered {k + 1}/{len(P.segs)} segments", flush=True)
     lst = os.path.join(tmp, "list.txt")
     open(lst, "w").write("\n".join(listing) + "\n")
     video = os.path.join(tmp, "video.mp4")
     sh(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", video])
-    # audio: music trimmed, low-pass on underwater body shots, fade out at the end
-    af = []
-    for s in segs:
-        if s["kind"] == "body" and "underwater" in s["tags"]:
-            a, b = s["t"], s["t"] + s["frames"] / args.fps
-            af.append(f"lowpass=f=500:enable='between(t,{a:.3f},{b:.3f})'")
-    fade = min(2.5, end_t * 0.1)
-    af += ["afade=t=in:d=0.3", f"afade=t=out:st={end_t - fade:.3f}:d={fade:.3f}"]
-    sh(["ffmpeg", "-v", "error", "-y", "-i", video, "-ss", str(args.music_offset), "-i", args.music,
-        "-map", "0:v", "-map", "1:a", "-af", ",".join(af), "-t", f"{end_t:.3f}",
-        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", args.out])
+    got = int(sh(["ffprobe", "-v", "error", "-select_streams", "v", "-count_packets", "-show_entries",
+                  "stream=nb_read_packets", "-of", "csv=p=0", video]).stdout.strip().split(",")[0])
+    want_n = sum(s["frames"] for s in P.segs)
+    if got != want_n:
+        print(f"WARNING: video has {got} frames, plan has {want_n}: picture and music may drift", flush=True)
+    end_t = want_n / args.fps  # the mix ends exactly with the picture
+    af = sound_design.music_filters(P.muffle, P.opening, end_t)
+    sound_design.mix(video, args.music, args.music_offset, end_t, af, sorted(P.events), args.out, tmp,
+                     sfx=not args.no_sfx)
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -380,38 +476,47 @@ def main():
     ap.add_argument("--casting", help="casting.json from curate.py (roles, best moments, photos)")
     ap.add_argument("--music", required=True)
     ap.add_argument("--out", default="pulse_edit.mp4")
+    ap.add_argument("--story", choices=["pulse", "day"], default="pulse")
     ap.add_argument("--size", default="1080x1920")
     ap.add_argument("--fps", type=int, default=30)
-    ap.add_argument("--length", type=float, default=60.0, help="max edit length in seconds")
-    ap.add_argument("--drop", type=float, help="drop time in the music (seconds); auto-detected if omitted")
-    ap.add_argument("--bpm", type=float, help="tempo hint (required without librosa)")
-    ap.add_argument("--music-offset", type=float, default=0.0, help="start the song at this second")
+    ap.add_argument("--length", type=float, default=60.0)
+    ap.add_argument("--drop", type=float, help="drop time in the song (s); auto-detected if omitted")
+    ap.add_argument("--bpm", type=float)
+    ap.add_argument("--music-offset", type=float, default=0.0)
+    ap.add_argument("--grade", choices=["pulse", "day", "natural", "none"], help="default: matches --story")
+    ap.add_argument("--grade-ref", help="report.json of a reference reel: copy its measured grade")
+    ap.add_argument("--no-grade", action="store_true", help="same as --grade none")
+    ap.add_argument("--no-sfx", action="store_true", help="music only, no synthesised SFX")
+    ap.add_argument("--bug", help="small creator watermark text, e.g. @yourhandle")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--no-grade", action="store_true")
-    ap.add_argument("--plan-only", action="store_true", help="print the edit plan, render nothing")
+    ap.add_argument("--plan-only", action="store_true")
     args = ap.parse_args()
+    if args.no_grade:
+        args.grade = "none"
+    args.grade = args.grade or args.story
     W, H = (int(x) for x in args.size.lower().split("x"))
     rng = random.Random(args.seed)
     music_path = args.music
     if args.music_offset:
-        cut = tempfile.mktemp(suffix=".wav")
-        sh(["ffmpeg", "-v", "error", "-y", "-ss", str(args.music_offset), "-i", args.music, cut])
-        music_path = cut
+        music_path = tempfile.mktemp(suffix=".wav")
+        sh(["ffmpeg", "-v", "error", "-y", "-ss", str(args.music_offset), "-i", args.music, music_path])
     music = analyse_music(music_path, args.bpm, args.drop - args.music_offset if args.drop else None)
     if not (args.clips or args.casting):
         ap.error("give --casting casting/casting.json (recommended) or --clips DIR")
-    pool = Pool(args.clips, rng, casting=args.casting)
-    segs, drop, end_t = plan(music, pool, args.fps, args.length, rng)
-    print(f"music: {music['bpm']} BPM, drop at {drop:.2f}s, edit length {end_t:.2f}s, "
-          f"{len(segs)} segments from {len(pool.clips)} clips")
+    pool = Pool(args.clips, rng, casting=args.casting, story=args.story)
+    P, drop, end_t = (plan_day if args.story == "day" else plan_pulse)(music, pool, args.fps, args.length, rng)
+    print(f"story {args.story}: {music['bpm']} BPM, drop at {drop:.2f}s, length {end_t:.2f}s, "
+          f"{len(P.segs)} segments from {len(pool.clips)} items, {len(P.events)} SFX, grade {args.grade_ref or args.grade}")
     summary = [{"t": round(s["t"], 3), "frames": s["frames"], "kind": s["kind"], "fx": s["fx"], "role": s["role"],
-                "clip": os.path.basename(s["clip"]["path"]), "src": s["src"]} for s in segs]
+                "clip": os.path.basename(s["clip"]["path"]) if s["clip"] else "WHITE", "src": s["src"]} for s in P.segs]
     plan_path = os.path.splitext(args.out)[0] + ".plan.json"
-    json.dump({"bpm": music["bpm"], "drop": drop, "length": end_t, "segments": summary}, open(plan_path, "w"), indent=1)
+    json.dump({"story": args.story, "bpm": music["bpm"], "drop": drop, "length": end_t,
+               "sfx": [[round(t, 3), n] for t, n in sorted(P.events)], "muffled": P.muffle, "filter_open": P.opening,
+               "segments": summary}, open(plan_path, "w"), indent=1)
     print(f"plan written to {plan_path}")
     if args.plan_only:
         return
-    render(segs, music, args, W, H, drop, end_t)
+    render(P, args, W, H, drop, end_t)
     print(f"done: {args.out}")
 
 

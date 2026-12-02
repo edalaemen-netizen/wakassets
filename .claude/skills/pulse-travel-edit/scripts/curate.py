@@ -66,6 +66,7 @@ def frame_metrics(bgr):
     sat = S > 60
     water = float((sat & (H >= 80) & (H <= 130)).mean())
     green = float((sat & (H >= 33) & (H < 80)).mean())
+    golden = float(((S > 90) & (H >= 5) & (H <= 25) & (V > 110)).mean())  # warm sun, sunset sky, golden skin
     ycc = cv2.cvtColor(small, cv2.COLOR_BGR2YCrCb)
     skin = float(((ycc[..., 1] > 140) & (ycc[..., 1] < 175) & (ycc[..., 2] > 85) & (ycc[..., 2] < 125)
                   & (V > 60) & (S > 45)).mean())
@@ -74,8 +75,8 @@ def frame_metrics(bgr):
     faces, face_area = 0, 0.0
     fd = face_detector()
     if fd is not False:
-        f480 = cv2.cvtColor(resize(bgr, 480), cv2.COLOR_BGR2GRAY)
-        det = fd.detectMultiScale(f480, scaleFactor=1.15, minNeighbors=6, minSize=(28, 28))
+        f480 = cv2.cvtColor(resize(bgr, 720), cv2.COLOR_BGR2GRAY)  # 720 px wide: small faces in group shots
+        det = fd.detectMultiScale(f480, scaleFactor=1.12, minNeighbors=6, minSize=(22, 22))
         faces = len(det)
         if faces:
             face_area = float(max(w * h for (_, _, w, h) in det) / (f480.shape[0] * f480.shape[1]))
@@ -83,7 +84,7 @@ def frame_metrics(bgr):
     dh = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
     dhash = int("".join("1" if x else "0" for x in (dh[:, 1:] > dh[:, :-1]).flatten()), 2)
     return {"sharp": sharp, "expo": expo, "contrast": contrast, "colorful": colorful, "water": water,
-            "green": green, "skin": skin, "white": white, "rb": rb, "faces": faces, "face_area": face_area,
+            "green": green, "golden": golden, "skin": skin, "white": white, "rb": rb, "faces": faces, "face_area": face_area,
             "quality": quality, "dhash": dhash, "gray": cv2.GaussianBlur(gray, (5, 5), 0)}
 
 
@@ -166,18 +167,47 @@ def analyse(path):
         "peak_motion": round(float(mo.max() / ENERGY_NORM), 3) if len(mo) else 0.0,  # unclipped, for ranking
         "camera": round(float(camf.mean()), 3),
         "shake": round(float(np.std(np.diff(cam))) / 0.01, 3) if len(cam) > 3 else 0.0,
-        "water": round(avg("water"), 3), "green": round(avg("green"), 3), "skin": round(avg("skin"), 3), "white": round(avg("white"), 3),
+        "water": round(avg("water"), 3), "green": round(avg("green"), 3), "golden": round(avg("golden"), 3), "skin": round(avg("skin"), 3),
+        "white": round(avg("white"), 3),
         "rb": round(avg("rb"), 3), "faces": int(max(m["faces"] for m in seg)),
         "face_area": round(max(m["face_area"] for m in seg), 4),
         "dhash": seg[len(seg) // 2]["dhash"],
     }
+    rec["taken"], rec["taken_src"] = capture_time(path)
     rec["tags"] = tags_for(rec)
     rec["_thumb"] = thumb if is_img else frames[min(len(frames) - 1, best_i + win // 2)][1]
     return rec
 
 
+def capture_time(path):
+    """When the shot was taken (for chronological 'day' storytelling): metadata, else file time."""
+    import subprocess, datetime
+    if path.lower().endswith(IMAGE_EXT):
+        try:
+            from PIL import Image
+            ex = Image.open(path).getexif()
+            v = ex.get(36867) or ex.get_ifd(0x8769).get(36867) or ex.get(306)
+            if v:
+                return datetime.datetime.strptime(str(v)[:19], "%Y:%m:%d %H:%M:%S").timestamp(), "exif"
+        except Exception:
+            pass
+    else:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=creation_time:stream_tags=creation_time",
+                            "-of", "default=nw=1:nk=1", path], capture_output=True, text=True)
+        for line in r.stdout.split():
+            try:
+                return datetime.datetime.fromisoformat(line.strip().replace("Z", "+00:00")).timestamp(), "metadata"
+            except ValueError:
+                continue
+    return os.path.getmtime(path), "file-time"
+
+
 def tags_for(r):
     t = set()
+    if r["golden"] > 0.15:
+        t.add("golden")
+    if r["faces"] >= 3:
+        t.add("group")
     if r["water"] > 0.45 and r["rb"] < 0.62 and r["white"] < 0.04:
         t.add("underwater")
     if r["water"] > 0.22:
@@ -223,8 +253,9 @@ def cast(items):
         return (r["quality"] + 0.25 * r["colorful"] - 0.3 * r["energy"] - 0.2 * r["camera"]
                 - 0.2 * min(1, r["shake"]) + (0.1 if r["type"] == "video" else 0))
 
-    def take(cands, key, role, why, min_dur=0.0):
-        cands = [r for r in cands if r["role"] is None and (r["type"] == "photo" or r["duration"] >= min_dur)]
+    def take(cands, key, role, why, min_dur=0.0, fallback=None):
+        ok = lambda r: r["role"] is None and (r["type"] == "photo" or r["duration"] >= min_dur)
+        cands = [r for r in cands if ok(r)] or [r for r in (fallback or []) if ok(r)]
         if not cands:
             return None
         best = max(cands, key=key)
@@ -256,10 +287,21 @@ def cast(items):
     take([r for r in pool if "people" in r["tags"]],
          key=lambda r: 0.5 * min(1, r["face_area"] * 15 + r["skin"] * 3) + 0.4 * r["quality"] - 0.2 * r["energy"],
          role="pause", why=lambda r: ["close, human and fairly still: the bars-in breath before the drop"], min_dur=0.8)
+    # 6c) FINALE (day story ending): the whole gang in one frame, the group shot that pays off the story
+    take([r for r in pool if "group" in r["tags"]] or [r for r in pool if r["faces"] > 0 and r["duration"] >= 1],
+         fallback=[r for r in pool if "people" in r["tags"]],
+         key=lambda r: min(6, r["faces"]) * 0.3 + r["quality"] + 0.1 * r["golden"] - 0.2 * r["camera"],
+         role="finale", why=lambda r: [f"group shot ({r['faces']} faces): the 'whole gang' ending before the fade to black"],
+         min_dur=1.0)
+    # 6b) HOOK (day story cold open): an expressive face right in the lens, a bit of energy
+    take([r for r in pool if r["faces"] > 0], fallback=[r for r in pool if "people" in r["tags"]],
+         key=lambda r: min(1, r["face_area"] * 15) + 0.3 * r["energy"] + 0.4 * r["quality"],
+         role="hook", why=lambda r: ["expressive face close to the lens: a cold-open hook that stops the scroll"],
+         min_dur=0.8)
     # 6) OUTRO: a character moment (a face to camera) to end on
-    take([r for r in pool if r["faces"] > 0] or [r for r in pool if "people" in r["tags"]],
+    take([r for r in pool if r["faces"] > 0], fallback=[r for r in pool if "people" in r["tags"]],
          key=lambda r: r["quality"] + 0.5 * min(1, r["face_area"] * 15) - 0.3 * r["camera"] - 0.2 * min(1, r["shake"]),
-         role="outro", why=lambda r: ["a face to camera to close on before the fade to white"], min_dur=1.5)
+         role="outro", why=lambda r: ["a face to camera to close on before the fade to white"], min_dur=1.0)
     # 7) flash pools: strongest remaining by theme (photos are ideal here), then body
     rest = sorted([r for r in pool if r["role"] is None], key=lambda r: -r["quality"])
     cut = np.percentile([r["quality"] for r in rest], 15) if len(rest) > 80 else 0.45
@@ -283,10 +325,10 @@ def theme_of(r):
 
 
 # ---------------------------------------------------------------- board + report
-ROLE_ORDER = ["opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop", "outro", "body", "flash",
+ROLE_ORDER = ["opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop", "outro", "hook", "finale", "body", "flash",
               "reserve", "reject"]
 ROLE_COLOR = {"opener": (255, 255, 255), "drop": (0, 0, 255), "pause": (255, 0, 255), "outro": (0, 200, 255),
-              "hero_ocean": (255, 160, 0), "hero_people": (0, 220, 0), "hero_place": (0, 255, 160),
+              "hook": (180, 105, 255), "finale": (0, 140, 255), "hero_ocean": (255, 160, 0), "hero_people": (0, 220, 0), "hero_place": (0, 255, 160),
               "body": (200, 200, 200), "flash": (0, 255, 255), "reserve": (120, 120, 120), "reject": (0, 0, 160)}
 
 
@@ -321,7 +363,7 @@ def report(items, out, pages):
     L = ["# Casting report", "",
          f"{len(items)} files analysed: {sum(r['type'] == 'video' for r in items)} videos, "
          f"{sum(r['type'] == 'photo' for r in items)} photos.", "", "## Key roles", ""]
-    for role in ROLE_ORDER[:7]:
+    for role in ROLE_ORDER[:9]:
         for r in by(role):
             L.append(f"- **{role.upper()}**: `{r['file']}` @ {r['best_t'] if role != 'drop' else r['peak_motion_t']}s: {'; '.join(r['why'])}")
         if not by(role):
@@ -339,6 +381,10 @@ def report(items, out, pages):
     usable = len([r for r in items if r["role"] not in ("reject",)])
     if usable < 25:
         gaps.append(f"Only {usable} usable files; 25–40+ make the flash bursts look varied.")
+    if not any("golden" in r["tags"] for r in items):
+        gaps.append("No golden-hour/sunset shots: the 'day' story has no evening chapter. Film the sunset.")
+    if not any("group" in r["tags"] for r in items):
+        gaps.append("No group shot (3+ faces): ask everyone to pose together for the finale.")
     for th in ("ocean", "people", "place"):
         if counts.get(th, 0) + (1 if by(f"hero_{th}") else 0) < 5 and not (th == "ocean" and counts.get("underwater")):
             gaps.append(f"Few '{th}' shots: that burst will borrow from other themes. Shoot or add more {th}.")
@@ -351,7 +397,7 @@ def report(items, out, pages):
     return "\n".join(L)
 
 
-UNIQUE_ROLES = {"opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop", "outro"}
+UNIQUE_ROLES = {"opener", "hero_ocean", "hero_people", "hero_place", "pause", "drop", "outro", "hook", "finale"}
 ALL_ROLES = set(ROLE_ORDER)
 
 

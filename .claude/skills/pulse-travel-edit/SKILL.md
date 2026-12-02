@@ -1,114 +1,150 @@
 ---
 name: pulse-travel-edit
-description: Act as a cinematic travel-hype editor. From ALL of a user's trip photos and videos, pick the best shots with computer vision and an editor's eye, cast them into roles (opener, hero holds, pause, drop, outro, flash bursts) and render a "Pulse edit", the high-energy Instagram/TikTok reel style with 2-frame flash-cut bursts that ease out onto hero shots, a hard cut on the beat drop, beat-synced cuts, cinematic bars, a spin transition, an underwater audio dip and white-fade bookends. Use when the user gives a pile of travel/vacation/adventure media and wants the best shots chosen or a travel reel, trip recap, hype edit, "Kolder-style" or "edit like this reel" video made, or wants a reference reel analysed.
+description: Act as a cinematic travel-hype editor, sound designer and colourist. From ALL of a user's trip photos and videos, pick the best shots with computer vision and an editor's eye, cast them into story roles, and render a high-energy Instagram/TikTok travel reel with beat-synced cuts, flash-cut bursts, white-flash chapter transitions, whips/spins, cinematic bars, synthesised SFX (whoosh, riser, impact, splash), underwater muffled-music sections and a colour grade, in two story styles, "pulse" (teaser with a beat drop) or "day" (a day told in order, hook to group finale). Use when the user gives travel/vacation/adventure media and wants the best shots chosen or a travel reel, trip recap, hype edit, "Kolder-style" or "edit like this reel" video, or wants a reference reel analysed for its editing, sound design, VFX, grading or storytelling.
 ---
 
-# Pulse travel edit: the curator, the editor and the renderer
+# Cinematic travel hype edit
 
-**What this style is called:** a *cinematic travel hype edit*, the genre made popular by Sam Kolder-style
-travel films. Its signature move is the **accelerating flash-cut montage**: bursts of 2-frame shots that
-slow down (ease out) and land on a "hero" hold. This skill calls the recipe a **Pulse edit**.
-The full measured breakdown of the reference reel (Maldives, Rasdhoo) is in `reference/maldives-reel-breakdown.md`.
+The genre is the **cinematic travel hype edit**, made popular by Sam Kolder-style travel films. This skill was
+reverse-engineered from two real reels, measured frame by frame:
 
-You play three jobs, in order: **curator** (find the best media), **editor** (cast it with taste) and
-**finisher** (render, then QA it with your own eyes). Never skip the editor's review: the scores are a
-first draft, and your vision makes the final call.
-
-## The recipe the edit follows (measured from the reference, 123 BPM)
-
-| Section | Rule | Casting role |
+| | Reel 1: Maldives (Rasdhoo) → `--story pulse` | Reel 2: Mamon Island (PH) → `--story day` |
 |---|---|---|
-| Open (~1.3 s) | Fade from **white**, slow push-in on an establishing shot | `opener` |
-| 3 Pulse bursts | One theme each: **ocean → people → place**. About 1.7 s of **2-frame flashes**, an ease-out of 3, 4, 4, 5, 6 and 7 frames, then a **~1.5 s hero hold** | `flash` pool, then `hero_ocean`, `hero_people`, `hero_place` |
-| Bars-in pause (~1 s) | Black cinema bars snap in on an intimate gesture shot; the music thins out | `pause` |
-| **DROP** | A hard cut **on the downbeat** to peak action, with a zoom punch and a white pop | `drop` (cut at its peak-motion moment) |
-| Body | Cuts on the half-beat grid, mostly 1 beat; a mini flash burst every 2–4 bars; one spin transition at ~60 %; a low-pass audio dip on underwater shots | `body` pool (+ `flash`) |
-| Outro | A face-to-camera character moment, the music fades, a **fade to white** (it loops) | `outro` |
-| Look | Teal water, warm skin, a slight contrast lift; no on-screen text | automatic grade |
+| Story | A **teaser**: 3 themed flash bursts, then a drop | **A day in order**: hook → arrival → underwater → drop → chapters → group finale |
+| Signature cut | **Accelerating flash-cut montage** (2-frame shots easing out onto a hero hold) | **White flash frames** between chapters; 1 cut per beat |
+| Sound | Low-pass dips on underwater shots | An **8 s muffled underwater sequence** whose filter **opens** into the drop |
+| Grade | Constant cool teal matte | A **time-of-day arc**: cool and punchy → warm and airy |
+| Ending | Fade to **white** (loops) | Group shot → fade to **black** |
 
-## Workflow
+Full breakdowns: `reference/maldives-reel-breakdown.md` and `reference/mamon-reel-breakdown.md`. Read the one
+for the style you're making.
 
-### 1. Curate: let the machine look at everything
+You play five jobs, in order: **curator → editor (casting) → storyteller (structure) → sound designer and
+colourist (finishing) → QA**. The scripts do the heavy lifting; your eyes and judgement make the calls.
+
+## 0. Choose the story (ask the user if it's unclear)
+
+- **pulse**: best for highlight teasers, a single location, a "wow" reel; works with any footage, and photos are great.
+- **day**: best when the footage covers one day or trip from start to end, has people and ideally includes
+  underwater and sunset shots. It tells a story: *we arrived → we dove → we jumped → the gang → the island →
+  the sunset → us*.
+
+## 1. Curate: the machine looks at everything
 ```bash
 python3 scripts/curate.py MEDIA_DIR --out casting
 ```
-- It accepts every photo and video in the folder, including sub-folders (convert HEIC to JPG first).
-- For each file it measures:
-  - **sharpness**, **exposure** (blown or crushed), **contrast** and **colour richness**;
-  - **subject motion**, kept separate from **camera motion** (pans, drone, POV) and **shake**;
-  - **faces**, **skin**, **water**, **foliage**, and an **underwater** signature (blue cast with no white sky or sand).
-- It finds each video's **best 1.5 s moment** and its **peak-action moment**.
-- It **rejects** blurry, badly exposed and near-duplicate files, keeping the better twin.
-- It **casts** every file into a role and explains each choice.
-- Outputs:
-  - `casting/report.md`: the picks, the reasons, the rejects and the gaps (a shoot list);
-  - `casting/board_*.jpg`: thumbnails framed in each role's colour;
-  - `casting/casting.json`.
+- **What it scores:**
+  - sharpness, exposure, contrast and colour;
+  - **subject motion**, kept separate from **camera motion** and shake;
+  - faces and skin, water and **underwater**, foliage, **golden-hour** light and **group** shots (3+ faces);
+  - each video's best 1.5 s and its peak-action moment;
+  - **capture time** (EXIF or metadata), used to keep the day in order.
+- **What it rejects:** blurry, badly exposed and near-duplicate files.
+- **Roles it casts:**
+  - `opener`, `hero_ocean`, `hero_people`, `hero_place`, `pause`, `drop`, `outro` (pulse);
+  - `hook`, `finale` (day);
+  - the `flash` and `body` pools.
+- **Outputs:**
+  - `casting/report.md`: the picks with reasons, the rejects and a **shoot list** of gaps;
+  - `casting/board_*.jpg`: thumbnails framed in each role's colour.
 
-### 2. Editor's eye review (mandatory, do it yourself)
-Open **every** `casting/board_*.jpg` with the Read tool and judge them like a pro travel editor.
-The scores can't see meaning. You can. Check each key role against this rubric:
+## 2. Editor's eye review (mandatory: do it yourself)
+Open every `casting/board_*.jpg` with the Read tool. The scores measure pixels; you judge **meaning, emotion and story**.
 
-| Role | What a great pick looks like | Common machine mistakes to fix |
+| Role | A great pick | Fix these machine mistakes |
 |---|---|---|
-| `opener` | A sense of place at a glance: an aerial or drone reveal, a horizon, an island from the sky; calm; no faces | A pretty but generic close-up; an underwater shot that says nothing about *where* |
-| `hero_ocean` | An iconic marine moment: a whale shark, a manta, a turtle, a reef wide shot; calm camera; a moving video beats a still | A POV with fast camera travel; murky water |
-| `hero_people` | The **emotional peak**: a hug, laughter, a shared moment; readable faces | A random selfie; strangers |
-| `hero_place` | A postcard: palm canopy, a colourful street, bungalows, a sunset | Busy, chaotic or oversaturated art |
-| `pause` | A **gesture** that reads as "ready?": a fist bump, a hand to camera, a look back, a deep breath; fairly still | An action shot (that wastes the drop) |
-| `drop` | The single most **physical** moment: a jump, a dive, a splash, a flip, a fast pass-by; the subject moves, not just the camera | A drone fly-over (camera motion only); blur that hides the action |
-| `outro` | A warm face to camera, or a smile; a slower shot | A shaky POV; the back of a head |
-| flash/body | Variety of subject, colour and scale; motion inside the frame | Many near-identical frames from one moment |
+| `hook` (day) | A face **in the lens** laughing, shouting or toasting, which stops the scroll in 1 s | A group in the distance; a food shot |
+| `opener` | **Where we are**: a drone or aerial reveal, a horizon, an island; calm; no faces | A generic close-up; underwater with no context |
+| `hero_ocean` | An iconic marine moment (whale shark, manta, turtle); for **day**, the gang playing **above** water | A fast POV; murky water |
+| `hero_people` | The **emotional peak**: a hug, laughter, a shared moment | A random selfie; strangers |
+| `hero_place` | A postcard: an empty palm beach, bungalows, a sunset | Busy, chaotic shots |
+| `pause` (pulse) | A gesture that reads as "ready?": a fist bump, a hand to camera | An action shot (that wastes the drop) |
+| `drop` | The single most **physical** moment: a jump, a backflip, a dive, a splash; the subject moves | A drone fly-over or dancing (motion without impact) |
+| `outro` (pulse) | A warm smile to camera, slow | A shaky POV |
+| `finale` (day) | **The whole gang in one frame**, waving or cheering, ideally in golden light | A two-person selfie when a group shot exists |
 
-Apply your decisions (unique roles swap automatically; the old holder goes back to a pool):
+Apply your decisions. Unique roles swap automatically, and you can move a moment with `FILE@SECONDS`:
 ```bash
-python3 scripts/curate.py --out casting --set \
-  "VID_001.mp4=opener:aerial reveal of the island through cloud" \
-  "VID_006.mp4=pause:fist bump reads as 'ready?'" \
-  "IMG_044.jpg=reject:a stranger's face" \
-  "VID_007.mp4@1.1"            # move the best/peak moment to 1.1 s
+python3 scripts/curate.py --out casting --set "CLIP_001.mp4=hook:laughing face in the lens" \
+   "CLIP_015.mp4=drop:backflip off the boat" "IMG_044.jpg=reject:stranger" "CLIP_015.mp4@0.9"
 ```
-Re-open the regenerated board to confirm. Tell the user your key picks and *why*, in editor language,
-plus anything from the "Gaps / shoot list" section.
+Re-open the board to confirm, then tell the user your key picks and *why*, in editor language, plus the shoot list.
 
-### 3. Render from the casting
+## 3. Storytelling logic (what the engines do, so you can explain and adjust it)
+**pulse** (`--story pulse`):
+1. Open with a white fade and a push-in on the `opener`.
+2. **3 bursts**: ocean → people → place. Each has ~1.7 s of 2-frame flashes, an ease-out of 3, 4, 4, 5, 6 and 7 frames, and lands on its **hero** for ~1.5 s.
+3. The **bars-in pause** on a gesture.
+4. **DROP**: a hard cut on the downbeat with a zoom punch, a white pop, an **impact** and a **riser** leading into it.
+5. Body cuts on the half-beat grid, with mini bursts every 2–4 bars and one **spin** with a whoosh at ~60 %.
+6. The `outro`, then a **fade to white**.
+
+**day** (`--story day`):
+1. **Hook** (~2 beats).
+2. **Arrival**: 1 cut per beat, in shooting order, opening on the `opener` and ending on a jump into the water.
+3. The **plunge**: a white flash with a **splash** and a whoosh.
+4. **Underwater**: slow 2-beat cuts with the music **muffled**; over the last ~1.5 s the filter **opens** as we surface.
+5. **DROP**: the action shot with an impact and a riser.
+6. **Chapters**: *the gang → the island* (entered with a **whip-spin**) → *the water* → *golden hour* (only if there are golden shots). Chapters are split by **white flash frames with whooshes**, each opens on its hero, shots stay **in chronological order**, and there's an occasional mini burst.
+7. A white flash, then the **finale** group shot and a **fade to black**.
+
+Storytelling rules both engines respect:
+- Every chapter has one theme.
+- A burst always lands on something worth landing on.
+- Put the best action at the drop.
+- Show people early (the hook or the people burst), because faces create attachment.
+- End on emotion (a smile or the group), not scenery.
+- Keep time moving forward in the day story.
+
+## 4. Render, with sound design, VFX and grade
 ```bash
-python3 scripts/build_edit.py --casting casting/casting.json --music song.mp3 --out reel.mp4 --plan-only
-python3 scripts/build_edit.py --casting casting/casting.json --music song.mp3 --out reel.mp4 \
-    [--size 1080x1920] [--fps 30] [--length 60] [--seed 2] [--no-grade] [--drop SEC] [--bpm N] [--music-offset SEC]
+python3 scripts/build_edit.py --casting casting/casting.json --music song.mp3 --story day --out reel.mp4 --plan-only
+python3 scripts/build_edit.py --casting casting/casting.json --music song.mp3 --story day --out reel.mp4 \
+    [--size 1080x1920] [--fps 30] [--length 60] [--drop SEC] [--bpm N] [--music-offset SEC] \
+    [--grade pulse|day|natural|none] [--grade-ref ref_analysis/report.json] [--no-sfx] [--bug "@handle"] [--seed N]
 ```
-- **Song:** pick one with a clear build and drop. Use `--music-offset` so the drop lands at about 15–20 s. Check the printed BPM and drop time first; correct them with `--drop` or `--bpm` if needed.
-- **Placement:** each role goes in its slot. The drop cuts at its peak-motion moment, and holds and body shots start at their best moment. Photos get a slow Ken Burns zoom, except in flashes.
-- **Bursts stay on theme:** the ocean burst takes underwater shots first, the people burst takes faces, the place burst takes land without people.
-- **Plan file:** `reel.plan.json` lists every segment (time, frames, role, effect, source, start point).
+- **Song**: pick one with a build and a clear drop at ~15–20 s (use `--music-offset`). Check the printed BPM and drop first.
+- **Sound design** (`scripts/sound_design.py`):
+  - SFX are synthesised offline: **whoosh** (burst starts, white flashes, spins), **riser** (ends at the drop), **impact** (drop), **splash** (plunge).
+  - Music treatment: a **low-pass** on underwater shots or sections, a **4-step filter opening** into the drop, and fades.
+  - SFX sit 4–9 dB under the music, through a limiter. Use `--no-sfx` if the song already has a lot of FX.
+- **VFX**: 2-frame flashes, ease-outs, white flash frames, push-in (Ken Burns on photos), zoom punch, white pop, spin with motion blur, cinematic bars, white or black fades, a creator watermark (`--bug`).
+- **Colour** (`scripts/grading.py`):
+  - `pulse` gives the constant teal matte look;
+  - `day` follows the time-of-day arc (cool and punchy → warm and airy);
+  - every preset uses lifted blacks and rolled-off whites, as measured in both references;
+  - `--grade-ref` copies the measured grade of **any** reference you analysed.
+- **Sync safety**: every segment is padded to its exact frame count, and the builder warns if picture and music could drift.
 
-### 4. QA with your eyes
+## 5. QA with your eyes and ears (do not skip)
 ```bash
-ffmpeg -v error -y -t 20 -i reel.mp4 -vf "fps=5,scale=96:170,tile=14x7" -frames:v 1 qa_intro.jpg
-python3 scripts/analyze_reference.py reel.mp4 --out qa      # bursts, drop, beat sync
+ffmpeg -v error -y -i reel.mp4 -vf "fps=2.5,scale=90:160,tile=20x8" -frames:v 1 qa_sheet.jpg
+python3 scripts/analyze_reference.py reel.mp4 --out qa
 ```
-Read the sheet and check:
-- each burst stays on one theme and lands on its hero;
-- the bars appear just before the drop;
-- the drop frame shows the action and not the run-up (otherwise nudge it with `FILE@SECONDS`);
-- no shot appears too often.
+Check that:
+- each chapter or burst stays on its theme and lands on its hero;
+- the drop frame shows the action, not the run-up (nudge it with `FILE@SECONDS`);
+- the white flashes fall between chapters;
+- in `qa/report.md`, the "Muffled" section matches the underwater part, and the grade warms across the quarters in a day edit;
+- no shot repeats too often.
 
-Fix what's wrong in the casting, re-render, then deliver.
+Fix the casting and re-render, then deliver the file along with the editor's notes.
 
-## Analysing a new reference reel
+## Analysing any new reference (to learn more styles)
 ```bash
 python3 scripts/analyze_reference.py reference.mp4 --out ref_analysis
 ```
-This reports cuts per second, shot lengths, flash bursts, tempo, the drop, and beat sync compared with a random baseline, plus contact sheets.
-Label the burst themes and transitions from the sheets, then adapt the recipe or the constants in `build_edit.py`.
+**What it reports:**
+- **Editing**: cuts, shot lengths, flash bursts, tempo, the drop, and beat sync against a random baseline.
+- **VFX**: white and black flash frames, and blur or whip frames.
+- **Sound design**: muffled (low-pass) stretches, and noisy transients that are likely SFX.
+- **Colour grade**: saturation, luma, warmth, shadow and highlight tint, black and white points, overall and by quarter, plus a vignette measure.
+- **Contact sheets** to label the story chapters.
+
+Write a new `reference/<name>-breakdown.md`. If it's a new structure, add a `plan_<story>()` to `build_edit.py`
+following the two existing ones.
 
 ## Requirements
 - `ffmpeg`/`ffprobe` (libx264, drawtext).
-- `pip install numpy librosa "opencv-python-headless<5"`. OpenCV 4 includes the face detector.
-- At least 25–40 usable files for varied bursts; 60 or more is ideal. Photos are excellent flash material.
-
-## Pro notes
-- The machine is reliable on technical quality and motion; **meaning and emotion are your job** in step 2.
-- One best shot belongs at the drop. Don't spend the second-best action shot on the pause or the opener.
-- If a theme is thin (the report says so), the burst borrows from other themes. Tell the user what to shoot.
-- When hand-editing in CapCut or Premiere, use the same numbers: 2-frame flashes, an ease-out of 3, 4, 4, 5, 6 and 7 frames, a 1.5 s hold, bars before the drop, a cut on the downbeat, a low-pass underwater and white in and out.
+- `pip install numpy librosa pillow "opencv-python-headless<5"`. OpenCV 4 includes the face detector.
+- At least 25–40 usable files; 60 or more is ideal. Photos are excellent flash material. Convert HEIC to JPG.

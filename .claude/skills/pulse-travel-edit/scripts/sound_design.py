@@ -1,0 +1,79 @@
+"""Sound design for Pulse edits: synthesised SFX + the music treatment, mixed with ffmpeg.
+
+Measured from the two reference reels:
+  * The Maldives reel muffles the music (low-pass) on underwater shots.
+  * The Mamon Island reel muffles the music for a whole ~8 s underwater sequence, then OPENS the filter
+    in steps as the camera breaks the surface, with noisy transients (splash/whoosh/impact) at the drop,
+    on whip pans and on the white flash frames between chapters.
+
+Every SFX is generated with ffmpeg (no sample packs needed), so the skill works offline:
+  whoosh  - band-passed pink noise swell (whips, spins, white flashes, burst starts)
+  riser   - noise + rising tone, ~2 s into the drop
+  impact  - sub boom + click on the drop
+  splash  - bright noise burst when the camera plunges into the water
+"""
+import os, subprocess
+
+SFX_SPECS = {
+    "whoosh": ("anoisesrc=d=0.45:c=pink:a=0.9,highpass=f=500,lowpass=f=5000,"
+               "afade=t=in:d=0.28:curve=exp,afade=t=out:st=0.28:d=0.17", 0.45),
+    "riser": ("anoisesrc=d=2.0:c=white:a=0.5,highpass=f=1500[n];"
+              "aevalsrc='0.35*sin(2*PI*(220+380*t*t)*t)':d=2.0[s];[n][s]amix=inputs=2:normalize=0,"
+              "afade=t=in:d=1.9:curve=exp", 2.0),
+    "impact": ("aevalsrc='0.95*sin(2*PI*52*t)*exp(-3.2*t)+0.4*sin(2*PI*104*t)*exp(-6*t)':d=1.4[b];"
+               "anoisesrc=d=0.08:c=white:a=0.6[c];[b][c]amix=inputs=2:normalize=0,lowpass=f=6000", 1.4),
+    "splash": ("anoisesrc=d=0.7:c=white:a=0.8,lowpass=f=3500,highpass=f=300,"
+               "afade=t=in:d=0.03,afade=t=out:st=0.05:d=0.65:curve=exp", 0.7),
+}
+
+# relative loudness (dB) under the music
+SFX_GAIN = {"whoosh": -9, "riser": -8, "impact": -4, "splash": -8}
+
+
+def make_sfx(tmp):
+    paths = {}
+    for name, (graph, d) in SFX_SPECS.items():
+        out = os.path.join(tmp, f"sfx_{name}.wav")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-filter_complex", graph + f",atrim=0:{d}",
+                        "-ar", "44100", "-ac", "2", out], check=True)
+        paths[name] = out
+    return paths
+
+
+def music_filters(muffle_spans, open_spans, end_t, fade_out=2.5, fade_to="music"):
+    """Low-pass windows for underwater shots, plus a stepped 'filter opening' sweep into the drop."""
+    af = []
+    for a, b in muffle_spans:
+        af.append(f"lowpass=f=450:enable='between(t,{a:.3f},{b:.3f})'")
+    for a, b in open_spans:  # 4 steps 600 -> 5000 Hz
+        step = (b - a) / 4
+        for k, f in enumerate((600, 1200, 2400, 5000)):
+            af.append(f"lowpass=f={f}:enable='between(t,{a + k * step:.3f},{a + (k + 1) * step:.3f})'")
+    fade = min(fade_out, end_t * 0.1)
+    af += ["afade=t=in:d=0.3", f"afade=t=out:st={end_t - fade:.3f}:d={fade:.3f}"]
+    return ",".join(af)
+
+
+def mix(video, music, music_offset, end_t, music_af, events, out, tmp, sfx=True):
+    """events: list of (time_sec, sfx_name). The SFX tail is aligned so risers END at their time."""
+    inputs = ["-i", video, "-ss", str(music_offset), "-i", music]
+    graph = [f"[1:a]{music_af},aresample=44100,aformat=channel_layouts=stereo[m]"]
+    labels = ["[m]"]
+    if sfx and events:
+        paths = make_sfx(tmp)
+        for k, (t, name) in enumerate(events):
+            d = SFX_SPECS[name][1]
+            start = t - d if name == "riser" else (t - 0.18 if name == "whoosh" else t)
+            start = max(0.0, start)
+            if start >= end_t:
+                continue
+            inputs += ["-i", paths[name]]
+            idx = inputs.count("-i") - 1
+            ms = int(start * 1000)
+            graph.append(f"[{idx}:a]volume={SFX_GAIN[name]}dB,adelay={ms}|{ms}[s{k}]")
+            labels.append(f"[s{k}]")
+    graph.append("".join(labels) + f"amix=inputs={len(labels)}:normalize=0:duration=first,"
+                 f"alimiter=limit=0.95,atrim=0:{end_t:.3f}[a]")
+    subprocess.run(["ffmpeg", "-v", "error", "-y"] + inputs +
+                   ["-filter_complex", ";".join(graph), "-map", "0:v", "-map", "[a]", "-t", f"{end_t:.3f}",
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], check=True)
