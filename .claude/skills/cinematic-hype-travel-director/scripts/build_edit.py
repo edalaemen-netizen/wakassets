@@ -25,10 +25,10 @@ Usage:
         [--seed 1] [--plan-only]
   (--clips DIR with filename-tagged clips still works: ocean_ people_ place_ action_ hero_ underwater_)
 """
-import argparse, json, os, random, shutil, subprocess, sys, tempfile
+import argparse, json, math, os, random, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import grading, sound_design, concepts  # noqa: E402
+import grading, sound_design, concepts, editing  # noqa: E402
 
 # platform delivery: H.264 High, CRF 18 capped at 16 Mbps (Reels/TikTok sweet spot 8-15 Mbps)
 ENC = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-maxrate", "16M", "-bufsize", "32M",
@@ -102,6 +102,7 @@ def analyse_music(path, bpm=None, drop=None):
         drop = min(32 * period, total / 3)
     drop = float(beats[np.argmin(abs(beats - drop))])
     return {"beats": [float(x) for x in beats], "period": period, "drop": drop, "total": total,
+            "energy": [round(float(x), 3) for x in rms] if rms is not None else [],
             "bpm": round(60 / period, 1)}
 
 
@@ -159,6 +160,7 @@ class Pool:
                                    "peak_t": r.get("peak_motion_t", 0), "taken": r.get("taken", 0),
                                    "dir": r.get("move_dir", "static"), "hue": r.get("hue", -1),
                                    "nat": "natsound" in tags, "face": r.get("face_area", 0),
+                                   "size": editing.shot_size(r),
                                    "char": r.get("char_name")})
             if not self.clips:
                 raise SystemExit("casting has no usable items")
@@ -176,7 +178,7 @@ class Pool:
                 tags.add("ocean")
             self.clips.append({"path": p, "dur": d, "tags": tags, "used": [], "role": None, "image": False,
                                "best_t": None, "peak_t": None, "taken": os.path.getmtime(p),
-                               "dir": "static", "hue": -1, "nat": False, "face": 0, "char": None})
+                               "dir": "static", "hue": -1, "nat": False, "face": 0, "char": None, "size": "wide"})
         if not self.clips:
             raise SystemExit(f"no video clips found in {folder}")
 
@@ -267,6 +269,7 @@ class Planner:
         self.texts = []      # (start, end, text, style)
         self.gap = None      # music silence before the drop
         self.title_at = None  # where a concept wants the --title card (None: none / default rule)
+        self.notes = []       # pacing decisions the documents must report
 
     @property
     def t(self):
@@ -352,6 +355,8 @@ class Planner:
                 since = 0
                 continue
             j = min(i + self.rng.choice(pattern), len(half) - 1)
+            while j < len(half) - 1 and half[j] - t0 < editing.HYPE_RANGE[0]:  # pacing: never under 0.3 s
+                j += 1
             fx = fx_at.pop(0) if fx_at else []
             if "spin" in fx:
                 self.events.append((t0, "whoosh"))
@@ -475,6 +480,98 @@ def plan_day(music, pool, fps, length, rng):
     return P, drop, end_t
 
 
+def pseudo_plan(P, music, drop, end_t):
+    return {"length": end_t, "drop": drop, "period": music["period"], "beats": music["beats"],
+            "energy": music.get("energy", []),
+            "segments": [{"t": s["t"], "role": s["role"]} for s in P.segs]}
+
+
+def breath_pass(P, pool, music, drop, end_t):
+    """Pacing: the breath section gets 2-5 s holds (emotional), aligned to beats, calm clips first."""
+    secs = editing.music_sections(pseudo_plan(P, music, drop, end_t))
+    br = next((x for x in secs if x["name"] == "breath"), None)
+    if not br:
+        return None
+    idx = [i for i, s in enumerate(P.segs) if s["t"] >= br["start"] - 1e-3 and s["t"] + s["frames"] / P.fps <= br["end"] + 1e-3
+           and not s["role"]]
+    if len(idx) < 2 or idx != list(range(idx[0], idx[-1] + 1)):
+        return None
+    a = P.segs[idx[0]]["t"]
+    b = P.segs[idx[-1]]["t"] + P.segs[idx[-1]]["frames"] / P.fps
+    if b - a < editing.EMO_RANGE[0]:
+        return None
+    pool_ok = [c for c in pool.clips if c["role"] in ("flash", "body", "reserve")]
+    longest = max([c["dur"] for c in pool_ok if not c["image"]] or [0])
+    has_photos = any(c["image"] for c in pool_ok)
+    hold = 3.0 if has_photos else min(3.0, longest - 0.1)
+    if hold < editing.EMO_RANGE[0]:  # nothing can hold 2 s without freezing: keep the cuts, report it
+        P.notes.append(f"breath section {a:.2f}-{b:.2f} s kept as cuts: no clip or photo long enough for a 2-5 s hold")
+        return None
+    cap = 5.0 if has_photos else min(5.0, longest - 0.05)  # emotional holds: 2-5 s, never longer than the footage
+    chunks, rem = [], b - a
+    while rem > 1e-6:
+        if rem <= cap:
+            chunks.append(rem)
+            break
+        c = cap if rem - cap >= editing.EMO_RANGE[0] else rem - editing.EMO_RANGE[0]
+        if c < editing.EMO_RANGE[0]:
+            c = cap  # the remainder will be a normal (shorter) cut
+        chunks.append(c)
+        rem -= c
+    bounds = [a]
+    for c in chunks:
+        bounds.append(bounds[-1] + c)
+    bounds[-1] = b
+    n = sum(1 for c in chunks if c >= editing.EMO_RANGE[0])
+    del P.segs[idx[0]:idx[-1] + 1]
+    P.events = [e for e in P.events if not (a + 0.05 < e[0] < b - 0.05 and e[1] in ("whoosh", "click"))]
+    tail = P.segs[idx[0]:]
+    P.segs = P.segs[:idx[0]]
+    for x, y in zip(bounds, bounds[1:]):
+        P.add(x, y, ("golden", "place", "ocean"), fx=["pushin"] if y - x >= editing.EMO_RANGE[0] else [],
+              kind="breath" if y - x >= editing.EMO_RANGE[0] else "body", middle=True)
+        c = P.segs[-1]["clip"]
+        if not c["image"] and c["dur"] < (y - x) - 0.05:  # never freeze: a photo (Ken Burns) or the longest clip
+            photos = [p_ for p_ in pool_ok if p_["image"]]
+            if photos:
+                ph = min(photos, key=lambda p_: len(p_["used"]))
+                ph["used"].append((0, y - x))
+                P.segs[-1].update(clip=ph, src=0.0, tags=sorted(ph["tags"]))
+            else:
+                lg = max((p_ for p_ in pool_ok if not p_["image"]), key=lambda p_: p_["dur"])
+                P.segs[-1].update(clip=lg, src=0.0, tags=sorted(lg["tags"]))
+                if lg["dur"] < (y - x) - 0.05:
+                    P.notes.append(f"breath hold at {x:.2f} s is {y - x:.1f} s but the longest clip is {lg['dur']:.1f} s")
+    P.segs += tail
+    return (round(a, 2), round(b, 2), n)
+
+
+def variety_pass(P, pool):
+    """No two consecutive shots with the same framing or the same (non-static) direction: swap the second one."""
+    swaps = 0
+    real = [i for i, s in enumerate(P.segs) if s["clip"] is not None and s["kind"] in ("body", "breath", "hold")]
+    for i0, i1 in zip(real, real[1:]):
+        a, b = P.segs[i0], P.segs[i1]
+        if b["role"] or i1 != i0 + 1:
+            continue
+        ca, cb = a["clip"], b["clip"]
+        same = ca.get("size") == cb.get("size") or (ca.get("dir") not in (None, "static") and ca.get("dir") == cb.get("dir"))
+        if not same:
+            continue
+        need = b["frames"] / P.fps * b.get("speed", 1.0)
+        nxt = P.segs[i1 + 1]["clip"] if i1 + 1 < len(P.segs) else None
+        cands = [c for c in pool.clips if c["role"] in ("flash", "body", "reserve") and not c["image"] and c["dur"] >= need
+                 and c.get("size") != ca.get("size") and not (c.get("dir") not in (None, "static") and c.get("dir") == ca.get("dir"))
+                 and c is not ca and c is not nxt]
+        if not cands:
+            continue
+        c = min(cands, key=lambda c: (len(c["used"]), c.get("size") == (nxt or {}).get("size"), pool.rng.random()))
+        b["clip"], b["tags"] = c, sorted(c["tags"])
+        b["src"] = round(pool.window(c, need, prefer_middle=True, moment=c.get("best_t")), 3)
+        swaps += 1
+    return swaps
+
+
 TRANSITION_FX = ("whiteflash", "spin", "zoomthru", "leak", "glitch", "shutter", "colorfade")
 
 
@@ -583,7 +680,6 @@ def vf_for(seg, W, H, fps, grade_f, bug):
         base.append(f"split[a][b];[b]geq=r='255*{g}':g='150*{g}':b='50*{g}'[l];"
                     f"[a][l]blend=all_expr='min(255,A+B*max(0,1-N/15))'")
     if "postcard" in fx:  # the shot becomes a tilted postcard with a white border on warm paper
-        import math
         bw, ang = W // 30, 0.035
         cw, ch = int(W * 0.78) // 2 * 2, int(H * 0.62) // 2 * 2
         pw, ph = cw + 2 * bw, ch + 4 * bw
@@ -755,10 +851,16 @@ def render(P, args, W, H, drop, end_t):
         print(f"WARNING: video has {got} frames, plan has {want_n}: picture and music may drift", flush=True)
     end_t = want_n / args.fps  # the mix ends exactly with the picture
     video = finishing_pass(video, P, args, W, H, tmp)
-    af = sound_design.music_filters(P.muffle, P.opening, end_t, gap=P.gap if not args.no_gap else None)
     nat = natsound_inserts(P, args) if args.natsound else None
+    duck = [(st, st + d) for _, _, st, d, _ in (nat or [])]
+    vo = None
+    if args.voiceover:  # voiceover first: music ducked under every spoken phrase
+        vo = args.voiceover
+        duck += sound_design.speech_spans(vo, args.voiceover_at)
+    af = sound_design.music_filters(P.muffle, P.opening, end_t, gap=P.gap if not args.no_gap else None,
+                                    duck=duck, duck_db=args.duck_db)
     sound_design.mix(video, args.music, args.music_offset, end_t, af, sorted(P.events), args.out, tmp,
-                     sfx=not args.no_sfx, nat=nat)
+                     sfx=not args.no_sfx, nat=nat, vo=(vo, args.voiceover_at) if vo else None)
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -788,6 +890,9 @@ def main():
     ap.add_argument("--match-cuts", action="store_true", help="order body cuts so movement flows the same way")
     ap.add_argument("--simple", action="store_true", help="no speed ramps / zoom-throughs in the body")
     ap.add_argument("--no-gap", action="store_true", help="no half-beat of silence before the drop")
+    ap.add_argument("--voiceover", help="voiceover WAV/MP3: mixed first, music ducked under speech")
+    ap.add_argument("--voiceover-at", type=float, default=0.0, help="where the voiceover starts in the film (s)")
+    ap.add_argument("--duck-db", type=float, default=6.0, help="music ducking under voice/natural sound (4-8 dB)")
     ap.add_argument("--grade-ref", help="report.json of a reference reel: copy its measured grade")
     ap.add_argument("--no-grade", action="store_true", help="same as --grade none")
     ap.add_argument("--no-sfx", action="store_true", help="music only, no synthesised SFX")
@@ -823,6 +928,20 @@ def main():
     P, drop, end_t = run_story(args.story, music, pool, args.fps, args.length, rng,
                                {"hook_text": args.hook_text, "title": args.title, "count": args.count,
                                 "labels": not args.no_labels})
+    br = breath_pass(P, pool, music, drop, end_t)
+    if br:
+        print(f"pacing: breath section {br[0]}-{br[1]} s rebuilt as {br[2]} hold(s) of 2-5 s")
+    for s_ in P.segs:  # a segment longer than its source clip would freeze on the last frame
+        c_ = s_["clip"]
+        if c_ and not c_["image"] and s_["src"] + s_["frames"] / P.fps * s_.get("speed", 1.0) > c_["dur"] + 0.1:
+            P.notes.append(f"{os.path.basename(c_['path'])} at {s_['t']:.2f} s needs "
+                           f"{s_['frames'] / P.fps * s_.get('speed', 1.0):.2f} s from {s_['src']:.2f} s but the clip is "
+                           f"{c_['dur']:.2f} s: last frame will hold")
+    for n_ in P.notes:
+        print(f"pacing note: {n_}")
+    nv = variety_pass(P, pool)
+    if nv:
+        print(f"pacing: {nv} shots swapped so no two consecutive shots share framing or direction")
     n_swapped = enforce_transitions(P, direction["build"]["transitions"] if direction else None)
     if n_swapped:
         print(f"variety rule: {n_swapped} over-used transitions swapped for the direction's palette")
@@ -838,6 +957,7 @@ def main():
                "sfx": [[round(t, 3), n] for t, n in sorted(P.events)], "muffled": P.muffle, "filter_open": P.opening,
                "texts": [list(x) for x in P.texts], "gap": P.gap,
                "beats": [round(b, 3) for b in music["beats"] if b <= end_t + 1], "period": music["period"],
+               "energy": music.get("energy", []), "notes": P.notes,
                "size": args.size, "fps": args.fps, "grade": args.grade_ref or args.grade, "film": args.film,
                "segments": summary}, open(plan_path, "w"), indent=1)
     print(f"plan written to {plan_path}")

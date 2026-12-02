@@ -56,7 +56,26 @@ def make_sfx(tmp):
     return paths
 
 
-def music_filters(muffle_spans, open_spans, end_t, fade_out=2.5, gap=None):
+def speech_spans(path, offset=0.0, noise_db=-35, min_silence=0.35):
+    """Where someone is speaking in a voiceover file (complement of silencedetect), shifted to film time."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", path, "-af", f"silencedetect=n={noise_db}dB:d={min_silence}",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    import re
+    starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r.stderr)]
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of",
+                                "default=nw=1:nk=1", path], capture_output=True, text=True).stdout.strip() or 0)
+    spans, cur = [], 0.0
+    for s0, e0 in zip(starts, ends + [dur] * (len(starts) - len(ends))):
+        if s0 - cur > 0.2:
+            spans.append((cur + offset, max(cur, s0) + offset))
+        cur = e0
+    if dur - cur > 0.2:
+        spans.append((cur + offset, dur + offset))
+    return [(round(a, 3), round(b, 3)) for a, b in spans]
+
+
+def music_filters(muffle_spans, open_spans, end_t, fade_out=2.5, gap=None, duck=None, duck_db=6.0):
     """Low-pass windows for underwater shots, plus a stepped 'filter opening' sweep into the drop."""
     af = []
     for a, b in muffle_spans:
@@ -65,6 +84,9 @@ def music_filters(muffle_spans, open_spans, end_t, fade_out=2.5, gap=None):
         step = (b - a) / 4
         for k, f in enumerate((600, 1200, 2400, 5000)):
             af.append(f"lowpass=f={f}:enable='between(t,{a + k * step:.3f},{a + (k + 1) * step:.3f})'")
+    duck_db = max(4.0, min(8.0, duck_db))  # mix rule: duck 4-8 dB under voice / natural sound
+    for a, b in duck or []:
+        af.append(f"volume={-duck_db}dB:enable='between(t,{max(0, a - 0.1):.3f},{b + 0.15:.3f})'")
     if gap:  # "the gap": a half-beat of silence right before the drop makes it hit harder
         af.append(f"volume=0:enable='between(t,{gap[0]:.3f},{gap[1] - 0.01:.3f})'")
     fade = min(fade_out, end_t * 0.1)
@@ -72,14 +94,14 @@ def music_filters(muffle_spans, open_spans, end_t, fade_out=2.5, gap=None):
     return ",".join(af)
 
 
-def mix(video, music, music_offset, end_t, music_af, events, out, tmp, sfx=True, nat=None, master=True):
+def mix(video, music, music_offset, end_t, music_af, events, out, tmp, sfx=True, nat=None, master=True, vo=None):
     """events: list of (time_sec, sfx_name). Risers/swells END at their time; whooshes peak on it."""
-    cmd = mix_cmd(["-i", video], music, music_offset, end_t, music_af, events, tmp, sfx, nat, master)
+    cmd = mix_cmd(["-i", video], music, music_offset, end_t, music_af, events, tmp, sfx, nat, master, vo)
     subprocess.run(cmd + ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
                           out], check=True)
 
 
-def mix_cmd(video_input, music, music_offset, end_t, music_af, events, tmp, sfx=True, nat=None, master=True):
+def mix_cmd(video_input, music, music_offset, end_t, music_af, events, tmp, sfx=True, nat=None, master=True, vo=None):
     """The ffmpeg command (without output options) - separate so selftest.py can validate it with -f null."""
     inputs = list(video_input) + ["-ss", str(music_offset), "-i", music]
     graph = [f"[1:a]{music_af},aresample=44100,aformat=channel_layouts=stereo[m]"]
@@ -105,6 +127,14 @@ def mix_cmd(video_input, music, music_offset, end_t, music_af, events, tmp, sfx=
         graph.append(f"[{idx}:a]aformat=channel_layouts=stereo,aresample=44100,highpass=f=120,volume={gain}dB,"
                      f"afade=t=in:d=0.12,afade=t=out:st={max(0, dur - 0.2):.3f}:d=0.2,adelay={ms}|{ms}[n{k}]")
         labels.append(f"[n{k}]")
+    if vo:  # voiceover first: full level, light clean-up; the music is already ducked under it
+        path, at = vo
+        inputs += ["-i", path]
+        idx = inputs.count("-i") - 1
+        ms = int(max(0, at) * 1000)
+        graph.append(f"[{idx}:a]aformat=channel_layouts=stereo,aresample=44100,highpass=f=80,"
+                     f"acompressor=threshold=-18dB:ratio=3:attack=10:release=200,adelay={ms}|{ms}[vo]")
+        labels.append("[vo]")
     tail = (",loudnorm=I=-14:TP=-1:LRA=11,aresample=48000" if master else "")
     graph.append("".join(labels) + f"amix=inputs={len(labels)}:normalize=0:duration=first,"
                  f"alimiter=limit=0.95{tail},atrim=0:{end_t:.3f}[a]")
