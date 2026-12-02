@@ -267,6 +267,84 @@ python3 scripts/production_pack.py --casting casting/casting.json --plan film.pl
 | `qa.md` | The final QA checklist plus the 5 weakest shots, with fixes |
 | `questions.md` | Only the open brief questions |
 
+## PART 1: EDITING (a full edit plan, never generalities): `production/edit_plan.md` / `.csv`
+- **Structure:**
+  - The music is analysed: BPM, the drop, and the energy curve every 0.5 s, which reveals builds and breaks.
+  - The timeline is split into **hook / build / peak / climax / breath / climax / outro**, with exact timecodes (mm:ss:ff) and durations.
+  - Cuts land on beats, accents on the drop, slow holds in the breath.
+- **Shot-by-shot table** (15 columns): in/out timecode, source, **shot size** (wide / medium / close / detail, estimated from
+  face size), camera move (with speed and framing from the direction's camera plan), speed (100 %, or a ramp with an ease
+  in-out curve), transition in and out, VFX, SFX, music cue (section, beat, DROP, break), text on screen, colour adjustment,
+  and the **purpose** of the shot.
+- **Techniques:**
+  - the table shows which are used and where: beat cuts, flash cuts, speed ramps, push-in on the beat, freeze, reverse, stutter, smash cut on the drop, kinetic type, hold on the best frame;
+  - J/L cuts come with `--natsound` / `--voiceover`;
+  - match and jump cuts, cut on action, split screen, masks and reveals, time-remap curves and picture-in-picture are listed as editor steps.
+- **Pacing, enforced by the engine:**
+  - Hype cuts last at least 0.3 s, and the last cut before a boundary absorbs any sliver.
+  - The breath section becomes 2–5 s holds that never outlast their clip; photos get a Ken Burns move.
+  - No two consecutive shots share framing or direction: the second is swapped, or the first if the second is a cast shot such as the drop.
+  - Shot durations vary.
+  - What can't be fixed is **reported**: "pacing note", plus the pacing check in edit_plan.md.
+- **Titles and subtitles:** `titles_subtitles.md` gives font, size, animation, timing and safe zone for each text and platform (9:16, 1:1, 16:9).
+  Whisper subtitles: the steps, an accuracy check, and the style per platform.
+- **Build sheets:** `build_resolve.md` + `timeline.edl`, `build_premiere.md` (tracks, effect names, keyframe values, export),
+  `build_capcut.md`, `build_any_editor.md` (EDL or CSV).
+- **Versions:** `versions.md` covers the main cut, a 15–30 s teaser shot list, and a **reframing plan**: a focus point for each clip (face, or
+  centre of detail) with crop rectangles for 9:16, 1:1 and 16:9.
+- **Audio:** `--voiceover file.wav [--voiceover-at s]` mixes the voice first and **ducks the music 4–8 dB** (`--duck-db`) under
+  every spoken phrase (detected by silencedetect) and under natural-sound J-cuts.
+
+## PART 2: VFX + SFX
+- **VFX** (`vfx_plan.md`):
+  - The catalogue (`scripts/vfx_sfx.py`) covers photo animation (2.5D parallax, camera projection, animated sky or water,
+    cinemagraph), transitions (light leak, zoom-through, whip with blur, glitch, ink or smoke wipe, object-mask reveal, shutter
+    flash), atmosphere (dust, sun rays, haze, rain, snow, lens flare, grain, halation, bloom, vignette), compositing (sky
+    replacement on request only, double exposure, ghost trail, screen replacement, text behind subject, colour pop, time blend) and
+    stylisation (LUT, film emulation, aspect change, shake, rolling shutter).
+  - Every row gives where (shot, timecode), tool, layers, parameters, **intensity 1–10**, duration, **fallback** and *why*.
+  - **Rules in code:**
+    - at most 2 heavy effects per shot, and no effect more than 3 times;
+    - colour-changing compositing never goes on faces;
+    - rain or snow only if the place really had it.
+  - Atmosphere is **proposed only when the shot motivates it** (sun rays only where the real low sun is in frame).
+- **SFX** (`sfx_cues.md` / `.csv`): a timecoded cue map.
+  - **Layers:** ambience for each section (from the place), foley for each shot (splash, sand steps and cloth, bubbles, leaves),
+    design (generated whooshes, riser, impact, swell, click, heartbeat, tape, plus a reverse cymbal into the drop), UI/text pops,
+    music transitions (drop, breath −4 dB, underwater low-pass) and silence (the gap).
+  - **Each cue:** source (generated here, or free-library search keywords; log the licence), level in dB relative to the music,
+    EQ, reverb, and the visual it syncs with.
+  - **Mix rules:** voice first; music ducked 4–8 dB; SFX never above the music (checked); −14 LUFS and −1 dBTP.
+
+## PART 3: PROMPT GENERATION: `prompt_cards.md` + `master_prompt_sheet.md`
+- **One card per generated shot** (animated photos and missing shots):
+  - Shot ID, purpose, image prompt, video prompt, negative prompt;
+  - settings (tool and model, aspect, resolution, duration, seed or reference);
+  - expected result, quality-check points, fallback (the real photo with parallax);
+  - a **fix list** (the 3 most likely failures for that shot type, with exact corrective wording);
+  - a **tool adaptation** note for Higgsfield, Kling, Runway, Luma, Midjourney and Stable Diffusion / ComfyUI.
+- **Image template:**
+  - subject; action and pose; expression and gaze; wardrobe; location;
+  - time, weather and season; light (source, direction, quality, kelvin, shadows);
+  - composition (shot size, angle, thirds, foreground/midground/background);
+  - camera body, lens, aperture, ISO and shutter (from EXIF, otherwise marked *assumed*); depth of field and bokeh;
+  - palette and grade, grain, imperfections, aspect ratio.
+- **Video template:**
+  - start frame, then actions in time order (0–2 s / 2–4 s / 4–5 s; vision notes can set `timeline` and `end_frame`);
+  - camera move with speed; lens and focus behaviour; lighting; environment motion; physics;
+  - duration, fps, aspect and 180° shutter;
+  - end frame, consistency anchors, and the positive block for people.
+- **Every prompt carries:**
+  - a **consistency block** (the Character Bible description and location copied word for word, the grade, the same seed and reference);
+  - a **realism block** (skin and anatomy for people, materials and light for places);
+  - the negative prompt, verbatim.
+- **Two variants for key shots:**
+  - **SAFE**: always a slow, low-risk move;
+  - **BOLD**: the direction's planned move, face-safe for people.
+- **Vague words are refused** ("beautiful", "amazing", "stunning"…). The QA fails until the vision note is rewritten concretely.
+- **Optional vision-note fields** that sharpen the prompts: `expression`, `gaze`, `location_detail`, `weather`, `angle`,
+  `timeline` (3 steps), `end_frame`.
+
 ## Tool routing (tag every shot)
 | Tool | Use | Cost |
 |---|---|---|

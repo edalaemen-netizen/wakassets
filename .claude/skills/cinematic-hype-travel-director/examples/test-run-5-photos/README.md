@@ -36,3 +36,18 @@ and more assets (25+). Or approve the paid animations and the missing B-roll aft
 - **C:** "Rasdhoo Diary": a voiceover diary, vintage 16mm look, ambient field recording.
 
 My pick is A, because it needs nothing extra from the user. The first version of the engine returned **no directions at all** for 5 photos, silently. This is fixed with realistic minimums and labelled STRETCH fallbacks.
+
+## Editing, VFX + SFX, prompt cards (fourth upgrade)
+Direction A ("I Didn't Expect Rasdhoo": reveal story, kodak-warm, tropical house) was picked and re-planned at 20 s.
+
+| File | What it shows |
+|---|---|
+| `edit_plan.md` / `.csv` | Sections (hook / build / peak / climax / breath / outro) with mm:ss:ff timecodes; a 15-column shot-by-shot table; techniques used; the pacing check |
+| `titles_subtitles.md` | Hook text and title: font, size, animation, timing, safe zone; Whisper subtitle steps and per-platform style |
+| `build_premiere.md`, `build_any_editor.md` | Track layout, effect names and keyframe values; EDL / CSV route for any editor |
+| `versions.md` | Main cut, teaser shot list, focus point and 9:16 / 1:1 / 16:9 crops for each clip |
+| `vfx_plan.md` | Every effect with tool, layers, parameters, intensity, duration, fallback and why; rule check |
+| `sfx_cues.md` | Timecoded ambience, foley, design, UI/text, music transitions and silence, with source, dB, EQ and reverb |
+| `prompt_cards.md`, `master_prompt_sheet.md` | 4 cards (3 animated photos and 1 missing establishing shot): image and video prompts, SAFE/BOLD, negative, settings, QC, fallback, fix list, tool adaptation |
+
+The breath section is held 2–5 s on a photo with a Ken Burns move (no clip in this tiny gallery is long enough). The people photos stay blocked, so there are no people cards. **No video was rendered and nothing paid ran.**

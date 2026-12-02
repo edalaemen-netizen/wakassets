@@ -270,6 +270,7 @@ class Planner:
         self.gap = None      # music silence before the drop
         self.title_at = None  # where a concept wants the --title card (None: none / default rule)
         self.notes = []       # pacing decisions the documents must report
+        self.breath = None    # the real breath window the engine built
 
     @property
     def t(self):
@@ -357,6 +358,8 @@ class Planner:
             j = min(i + self.rng.choice(pattern), len(half) - 1)
             while j < len(half) - 1 and half[j] - t0 < editing.HYPE_RANGE[0]:  # pacing: never under 0.3 s
                 j += 1
+            if j < len(half) - 1 and half[-1] - half[j] < editing.HYPE_RANGE[0]:  # no sliver before a boundary
+                j = len(half) - 1
             fx = fx_at.pop(0) if fx_at else []
             if "spin" in fx:
                 self.events.append((t0, "whoosh"))
@@ -543,6 +546,9 @@ def breath_pass(P, pool, music, drop, end_t):
                 if lg["dur"] < (y - x) - 0.05:
                     P.notes.append(f"breath hold at {x:.2f} s is {y - x:.1f} s but the longest clip is {lg['dur']:.1f} s")
     P.segs += tail
+    holds = [x for x in P.segs if x["kind"] == "breath" and a - 1e-3 <= x["t"] < b]
+    end_hold = holds[-1]["t"] + holds[-1]["frames"] / P.fps if holds else b
+    P.breath = (round(a, 3), round(end_hold, 3))  # a short remainder after the last hold is a normal cut
     return (round(a, 2), round(b, 2), n)
 
 
@@ -552,7 +558,24 @@ def variety_pass(P, pool):
     real = [i for i, s in enumerate(P.segs) if s["clip"] is not None and s["kind"] in ("body", "breath", "hold")]
     for i0, i1 in zip(real, real[1:]):
         a, b = P.segs[i0], P.segs[i1]
-        if b["role"] or i1 != i0 + 1:
+        if i1 != i0 + 1:
+            continue
+        if b["role"] and not a["role"] and i0 > 0:  # the second is a cast shot (e.g. the drop): swap the first instead
+            prev = P.segs[i0 - 1]["clip"]
+            ca, cb = b["clip"], a["clip"]
+            same = ca.get("size") == cb.get("size") or (ca.get("dir") not in (None, "static") and ca.get("dir") == cb.get("dir"))
+            if same:
+                need = a["frames"] / P.fps * a.get("speed", 1.0)
+                cands = [c for c in pool.clips if c["role"] in ("flash", "body", "reserve") and not c["image"]
+                         and c["dur"] >= need and c.get("size") != ca.get("size") and c is not ca and c is not prev
+                         and (prev is None or c.get("size") != prev.get("size"))]
+                if cands:
+                    c = min(cands, key=lambda c: (len(c["used"]), pool.rng.random()))
+                    a["clip"], a["tags"] = c, sorted(c["tags"])
+                    a["src"] = round(pool.window(c, need, prefer_middle=True, moment=c.get("best_t")), 3)
+                    swaps += 1
+            continue
+        if b["role"]:
             continue
         ca, cb = a["clip"], b["clip"]
         same = ca.get("size") == cb.get("size") or (ca.get("dir") not in (None, "static") and ca.get("dir") == cb.get("dir"))
@@ -957,7 +980,7 @@ def main():
                "sfx": [[round(t, 3), n] for t, n in sorted(P.events)], "muffled": P.muffle, "filter_open": P.opening,
                "texts": [list(x) for x in P.texts], "gap": P.gap,
                "beats": [round(b, 3) for b in music["beats"] if b <= end_t + 1], "period": music["period"],
-               "energy": music.get("energy", []), "notes": P.notes,
+               "energy": music.get("energy", []), "notes": P.notes, "breath": P.breath,
                "size": args.size, "fps": args.fps, "grade": args.grade_ref or args.grade, "film": args.film,
                "segments": summary}, open(plan_path, "w"), indent=1)
     print(f"plan written to {plan_path}")

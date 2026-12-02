@@ -59,12 +59,18 @@ def music_sections(plan):
     outro_start = next((s["t"] for s in plan["segments"] if s.get("role") in ("outro", "finale")), end - 3.0)
     builds, breaks = energy_events(plan.get("energy") or [], 0.5, drop)
     br = next(((a, b) for a, b in breaks if a >= peak_end - 0.5 and b <= outro_start), None)
-    if br is None:  # no break in the music: plan a breath of ~4-6 s in the middle of the climax area
+    if plan.get("breath"):  # the engine built the breath here: documents follow the real edit
+        br = tuple(plan["breath"])
+        cue_b = f"breath held {br[0]:.2f}–{br[1]:.2f} s" + (" (music break)" if any(
+            abs(a - br[0]) < 1.5 for a, _ in breaks) else " (planned: music −4 dB)")
+    elif br is None:  # no break in the music: plan a breath of ~4-6 s in the middle of the climax area
         mid = peak_end + (outro_start - peak_end) * 0.45
         br = (snap(mid), snap(min(outro_start - 1, mid + max(4.0, 8 * period))))
         cue_b = "planned breath (no break detected in the music): hold longer shots, pull music −4 dB"
     else:
         cue_b = f"music break {br[0]:.2f}–{br[1]:.2f} s"
+    if br[0] < peak_end:  # keep sections ordered even if the breath starts early
+        br = (peak_end, max(peak_end + 0.3, br[1]))
     secs = [("hook", 0.0, hook_end, "first image + hook text land inside 2 s"),
             ("build", hook_end, drop, f"build into the drop ({'rising energy detected' if builds else 'beat grid'})"),
             ("peak", drop, peak_end, f"DROP at {drop:.2f} s: accent, punch, impact"),
@@ -155,6 +161,8 @@ def pacing_report(shots, sections):
         if not (lo - 0.02 <= s["dur"] <= hi + 0.02):
             probs.append(f"shot {s['n']} {s['dur']:.2f} s outside {sec['name'] if sec else '?'} range {lo}-{hi} s")
     for a, b in zip(real, real[1:]):
+        if b["n"] != a["n"] + 1:  # a burst or flash sits between them: not consecutive
+            continue
         if a.get("size") and a["size"] == b.get("size"):
             probs.append(f"shots {a['n']}→{b['n']}: same framing ({a['size']})")
         if a.get("dir") not in (None, "static") and a.get("dir") == b.get("dir"):

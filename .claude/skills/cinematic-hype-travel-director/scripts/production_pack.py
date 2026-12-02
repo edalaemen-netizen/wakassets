@@ -25,6 +25,7 @@ import argparse, csv, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import grading, sound_design, story_director as SD, creative_engine as CE  # noqa: E402
+import editing as ED, vfx_sfx as VS, prompt_cards as PC  # noqa: E402
 
 BRIEF_FIELDS = {
     "trip_name": "What is the trip called (title for the film)?",
@@ -624,6 +625,171 @@ def SD_hue(a, b):
     return min(d, 180 - d)
 
 
+# ---------------------------------------------------------------- parts 1-3: edit plan, VFX/SFX, prompts
+TECHNIQUES = {  # technique -> how to detect it in the plan (or None = editor-only, suggested)
+    "beat cuts": lambda p, sh: sum(1 for s in sh if s["transition"] == "hard cut on the beat"),
+    "flash cuts": lambda p, sh: sum(1 for s in sh if s["kind"] == "burst"),
+    "speed ramps (ease in-out)": lambda p, sh: sum(1 for s in sh if "→" in s["ramp"]),
+    "push-in on beat": lambda p, sh: sum(1 for s in sh if "pushin" in s["fx"]),
+    "freeze frames": lambda p, sh: sum(1 for s in sh if "freeze" in s["fx"]),
+    "reverse": lambda p, sh: sum(1 for s in sh if "reverse" in s["fx"]),
+    "stutter": lambda p, sh: sum(1 for s in sh if "stutter" in s["fx"]),
+    "smash cut (the drop)": lambda p, sh: sum(1 for s in sh if s.get("role") == "drop"),
+    "J / L cuts (natural sound)": lambda p, sh: 0,
+    "kinetic typography": lambda p, sh: len(p.get("texts", [])),
+    "hold on the best frame": lambda p, sh: sum(1 for s in sh if s["kind"] in ("hold", "breath", "outro") and s["dur"] >= 1.5),
+    "match cuts": None, "jump cuts": None, "cut on action": None, "split screen": None, "masking and reveals": None,
+    "time remapping (curves)": None, "picture-in-picture": None,
+}
+
+
+def write_parts(out, plan, items, sh, cam, chosen, by, anim_log, notes, gens, miss, platform, fps, bible):
+    secs = ED.music_sections(plan)
+    cam_by = {c["shot"]: c for c in cam}
+    texts = plan.get("texts", [])
+    rows = []
+    for i, s in enumerate(sh):
+        r = by.get(s["clips"][0], {}) if s["clips"] and s["clips"][0] != "WHITE" else {}
+        sec = ED.section_at(secs, s["t"])
+        s["size"] = ED.shot_size(r) if r else "-"
+        s["dir"] = r.get("move_dir", "static") if r else "static"
+        s["move"] = cam_by.get(s["n"], {}).get("move") or s["camera"].split(",")[0]
+        nxt = sh[i + 1] if i + 1 < len(sh) else None
+        speed = ("100 %" if s["ramp"] == "-" else f"ramp {s['ramp']}, ease in-out (bezier 0.42/0.58)" if "→" in s["ramp"]
+                 else s["ramp"])
+        cue = f"{sec['name']} · {s['beat']}" + (" · DROP" if abs(s["t"] - plan["drop"]) < 0.05 else "") + \
+              (" · break" if sec["name"] == "breath" and abs(s["t"] - sec["start"]) < 0.05 else "")
+        on = [x[2] for x in texts if s["t"] - 0.01 <= x[0] < s["end"]]
+        tags = r.get("tags", [])
+        dom = next((t for t in ("underwater", "golden", "people", "ocean", "place") if t in tags), "place")
+        purpose = {"hook": "stop the scroll", "opener": "say where we are", "drop": "release the build: peak action",
+                   "finale": "land on the group: the payoff", "outro": "strong last frame", "pause": "breath before the drop",
+                   "hero_people": "emotional peak", "hero_place": "postcard", "hero_ocean": "wonder"}.get(
+            s.get("role"), {"burst": "energy burst", "whiteflash": "chapter transition", "breath": "let it breathe"}.get(
+                s["kind"], f"{sec['name']} rhythm"))
+        rows.append([s["n"], ED.tc(s["t"], fps), ED.tc(s["end"], fps), f"{s['dur']:.2f}",
+                     (f"burst ×{len(s['clips'])}" if s["kind"] == "burst" else s["clips"][0]), s["size"], s["camera"], speed,
+                     s["transition"], nxt["transition"] if nxt else "end (strong last frame)",
+                     ", ".join(v[0] for v in s["vfx"]) or "-", ", ".join(s["sfx"]) or "-", cue, " / ".join(on) or "-",
+                     SCENE_ADJ.get(dom, "-") if r else "-", purpose])
+    hdr = ["#", "In", "Out", "Dur", "Source", "Shot size", "Camera move", "Speed", "Transition in", "Transition out", "VFX",
+           "SFX", "Music cue", "Text on screen", "Colour adjustment", "Purpose"]
+    pac = ED.pacing_report([dict(s, move=s["move"]) for s in sh], secs)
+    used = {k: (f(plan, sh) if f else 0) for k, f in TECHNIQUES.items()}
+    E = ["# Edit plan", "", f"Music: {plan['bpm']} BPM · drop {plan['drop']:.2f} s · length {plan['length']:.2f} s · "
+         f"{len(plan.get('energy') or [])} energy points analysed", "", "## Structure", "",
+         "| Section | In | Out | Duration | Pace | Music |", "|---|---|---|---|---|---|"]
+    E += [f"| {x['name']} | {ED.tc(x['start'], fps)} | {ED.tc(x['end'], fps)} | {x['end'] - x['start']:.2f} s | "
+          f"{'hype 0.3-1.2 s cuts' if x['kind'] == 'hype' else 'emotional 2-5 s holds'} | {x['cue']} |" for x in secs]
+    E += ["", "## Shot-by-shot", "", "| " + " | ".join(hdr) + " |", "|" + "---|" * len(hdr)]
+    E += ["| " + " | ".join(str(c) for c in row) + " |" for row in rows]
+    E += ["", "## Techniques", "", "| Technique | Used | Where / how |", "|---|---|---|"]
+    for k, n in used.items():
+        how = (f"{n}× in this plan" if n else "editor step: see the build sheets" if TECHNIQUES[k] is None else
+               "available: add with --natsound" if "J / L" in k else "not used this time")
+        E.append(f"| {k} | {'yes' if n else '-'} | {how} |")
+    E += ["", "## Pacing check", ""] + ([f"- {p_}" for p_ in pac[:30]] or ["- all rules met"]) + \
+         ([f"- engine note: {n_}" for n_ in plan.get("notes", [])])
+    open(os.path.join(out, "edit_plan.md"), "w").write("\n".join(E) + "\n")
+    with open(os.path.join(out, "edit_plan.csv"), "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(hdr)
+        w.writerows(rows)
+    # titles + subtitles
+    T = ["# Titles and subtitles", "", f"Platform {platform}: safe zone {ED.PLATFORMS[platform]['safe']}.", "",
+         "| In | Out | Text | Style | Font | Size | Animation | Position |", "|---|---|---|---|---|---|---|---|"]
+    T += [f"| {r_['in']} | {r_['out']} | {r_['text']} | {r_['style']} | {r_['font']} | {r_['size_px']} px | {r_['animation']} | "
+          f"{r_['position']} |" for r_ in ED.titles_spec(platform, texts, fps)]
+    T += ["", "## Subtitles (Whisper)", ""] + [f"{i + 1}. {x}" for i, x in enumerate(ED.SUBTITLE_STEPS)]
+    T += ["", "| Platform | Size | Position | Max chars per line |", "|---|---|---|---|"]
+    T += [f"| {k} | {v['sub_px']} px | {v['sub_y']} | {v['max_chars']} |" for k, v in ED.PLATFORMS.items()]
+    open(os.path.join(out, "titles_subtitles.md"), "w").write("\n".join(T) + "\n")
+    # premiere + generic build sheets
+    Pm = ["# Build sheet: Adobe Premiere Pro", "", "*Manual steps (no Premiere connector).*", "", "**Track layout:** " +
+          "; ".join(ED.PREMIERE_TRACKS), "",
+          f"1. New sequence {ED.PLATFORMS[platform]['canvas'][0]}×{ED.PLATFORMS[platform]['canvas'][1]}, {fps} fps. "
+          "File → Import → `timeline.edl` (same EDL as Resolve) and relink.",
+          f"2. Music on A1. Add markers on the beats ({plan['bpm']} BPM) and on the drop ({plan['drop']:.2f} s).",
+          "3. For each row of edit_plan.md:", "   - push-in: Motion → Scale 100 → 105 (linear) across the shot;",
+          "   - punch: Scale 118 → 100 in 6 frames (Ease Out);",
+          "   - speed ramp: Time Remapping → Speed keyframes 250 % → 50 %, drag the handles to curve (ease in-out), the "
+          "slow peak on the beat marker;",
+          "   - zoom-through: Transform Scale 135 → 100 in 5 frames + Gaussian Blur 30 → 0 in 3 frames;",
+          "   - whip: Transform Rotation 126° → 0 in 8 frames, Shutter Angle 360;",
+          "   - light leak: overlay on V2, Blend Mode Screen, Opacity 100 → 0 % in 0.5 s;",
+          "   - glitch: VR Digital Glitch (subtle) 3 frames; shutter flash: Lumetri Exposure +2 for 1 frame, −1.5 the next;",
+          "   - freeze: Frame Hold on the best frame (Add Frame Hold);",
+          "4. Lumetri Color: base look per production.md §3; per-scene adjustments per edit_plan 'Colour adjustment'.",
+          "5. Text from titles_subtitles.md (Essential Graphics, Inter ExtraBold), inside the safe zone.",
+          "6. Audio from sfx_cues.md: Essential Sound → Music ducking 4-8 dB under Dialogue; Loudness Radar −14 LUFS, "
+          "true peak −1.",
+          "7. Export: H.264, match the sequence, VBR 2-pass 12-16 Mbps, AAC 48 kHz 320 kbps."]
+    open(os.path.join(out, "build_premiere.md"), "w").write("\n".join(Pm) + "\n")
+    G = ["# Build sheet: any editor", "", "1. Import the media folder and `timeline.edl` (CMX 3600: Resolve, Premiere, "
+         "Final Cut via conversion, Avid, Vegas). If your editor has no EDL import, use `edit_plan.csv` row by row.",
+         "2. Each row gives in/out, source, speed curve, transitions, VFX, SFX, text and colour: apply them in order.",
+         "3. Audio: music, SFX design, natural sound, ambience, voiceover on separate tracks; levels from sfx_cues.md; "
+         "master −14 LUFS / −1 dBTP.", "4. Export per versions.md."]
+    open(os.path.join(out, "build_any_editor.md"), "w").write("\n".join(G) + "\n")
+    # versions + reframing
+    vp = ED.versions_plan(sh, by, plan, fps)
+    V = ["# Versions", "", f"- **Main cut:** {plan['length']:.1f} s, {platform} (this plan).",
+         f"- **Teaser (15-30 s):** {len(vp['teaser'])} shots, ~{vp['teaser_len']:.1f} s of picture: hook, the peak around "
+         "the drop and the last frame. Re-plan it on the same song with `build_edit.py --length 20` (and trim to the "
+         "drop), or cut these shots in this order:"]
+    V += [f"  - {ED.tc(s['t'], fps)} {s['clips'][0] if s['clips'] else '-'} ({s.get('role') or s['kind']})" for s in vp["teaser"]]
+    V += ["", "## Reframing plan (crop centred on the subject; 9:16 · 1:1 · 16:9)", "",
+          "| Clip | Source size | Focus (x, y) | 9:16 crop x,y,w,h | 1:1 crop | 16:9 crop |", "|---|---|---|---|---|---|"]
+    seen = set()
+    for s in sh:
+        f = s["clips"][0] if s["clips"] else None
+        if not f or f in seen or f not in by:
+            continue
+        seen.add(f)
+        r = by[f]
+        if r["type"] == "photo":
+            ex = SD.exif_facts(r["path"])
+            w_, h_ = ex.get("width"), ex.get("height")
+        else:
+            w_, h_ = SD.video_size(r["path"])
+        if not w_:
+            continue
+        fx, fy = ED.focus_point(r["path"], r.get("best_t", 0.5), r["type"] == "photo")
+        crops = [ED.reframe(w_, h_, fx, fy, t) for t in ("9:16", "1:1", "16:9")]
+        V.append(f"| {f} | {w_}×{h_} | {fx:.2f}, {fy:.2f} | " + " | ".join(f"{c[0]},{c[1]},{c[2]},{c[3]}" for c in crops) + " |")
+    V += ["", "Apply with FFmpeg `crop=w:h:x:y` per clip, Resolve/Premiere position keyframes, or Adobe `video_resize`. "
+          "Re-check titles against each platform's safe zone (titles_subtitles.md)."]
+    open(os.path.join(out, "versions.md"), "w").write("\n".join(V) + "\n")
+    # VFX + SFX
+    vrows, vnotes = VS.vfx_plan(sh, by, plan, chosen, bool(plan.get("film")))
+    X = ["# VFX plan", "", "Rules: subtle and motivated; ≤ 2 heavy effects per shot; no effect more than 3 times; no "
+         "colour-changing compositing on faces.", "", "| Shot | Timecode | Effect | Tool | Layers | Parameters | Intensity | "
+         "Duration | Fallback | Why |", "|---|---|---|---|---|---|---|---|---|---|"]
+    X += [f"| {r_['shot']} | {r_['tc']} | {r_['effect']}{' (heavy)' if r_['heavy'] else ''} | {r_['tool']} | {r_['layers']} | "
+          f"{r_['params']} | {r_['intensity']}/10 | {r_['duration']} | {r_['fallback']} | {r_['why']} |" for r_ in vrows]
+    X += ["", "**Rule check:** " + ("; ".join(vnotes) if vnotes else "all VFX rules met")]
+    open(os.path.join(out, "vfx_plan.md"), "w").write("\n".join(X) + "\n")
+    cues = VS.sfx_cues(plan, sh, by, secs)
+    C = ["# SFX cue map (timecoded)", "", "Mix: voice first · music ducked 4-8 dB under voice / natural sound · SFX peaks "
+         "never above music peaks · −14 LUFS integrated, −1 dBTP. Levels are relative to the music (0 dB).", "",
+         "| Timecode | Layer | Sound | Source | Level | EQ | Reverb | Syncs with |", "|---|---|---|---|---|---|---|---|"]
+    C += [f"| {c_['tc']} | {c_['layer']} | {c_['sound']} | {c_['source']} | {c_['db']} dB | {c_['eq']} | {c_['reverb']} | "
+          f"{c_['sync']} |" for c_ in cues]
+    mc = VS.mix_check()
+    C += ["", "**Mix check:** " + ("; ".join(mc) if mc else "all SFX sit below the music; ducking and loudness built in")]
+    open(os.path.join(out, "sfx_cues.md"), "w").write("\n".join(C) + "\n")
+    with open(os.path.join(out, "sfx_cues.csv"), "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["timecode", "layer", "sound", "source", "db", "eq", "reverb", "sync"])
+        w.writerows([[c_["tc"], c_["layer"], c_["sound"], c_["source"], c_["db"], c_["eq"], c_["reverb"], c_["sync"]] for c_ in cues])
+    # prompt cards
+    look = (chosen or {}).get("look") or plan.get("grade") or "natural"
+    cs, probs = PC.cards(items, sh, notes, gens, miss, cam, look, platform, bible, anim_log)
+    open(os.path.join(out, "prompt_cards.md"), "w").write(PC.render_cards(cs, probs))
+    open(os.path.join(out, "master_prompt_sheet.md"), "w").write(PC.master_sheet(cs))
+    return {"sections": secs, "pacing": pac, "vfx_notes": vnotes, "cues": len(cues), "cards": len(cs), "lint": probs}
+
+
 # ---------------------------------------------------------------- writer
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -836,7 +1002,9 @@ def main():
     # Blender scripts for parallax shots
     done = set()
     for s in sh:  # one script per photo, sized for its longest shot
-        if s["camera"].startswith("2.5D parallax") and s["clips"][0] in by and not by[s["clips"][0]].get("faces"):
+        # same rule as the VFX plan: a people-free photo held >= 0.8 s gets depth (2.5D parallax)
+        if (s["image"] and s["kind"] not in ("burst", "whiteflash") and s["dur"] >= 0.8 and s["clips"][0] in by
+                and not by[s["clips"][0]].get("faces")):
             f = s["clips"][0]
             longest = max((x for x in sh if x["clips"] == s["clips"]), key=lambda x: x["dur"])
             path = os.path.join(a.out, "blender", f"parallax_{os.path.splitext(f)[0]}.py")
@@ -891,8 +1059,15 @@ def main():
         "use the asset."]
     open(os.path.join(a.out, "licensing.md"), "w").write("\n".join(Lh) + "\n")
 
+    bible = SD.AG.load_bible(os.path.join(a.story, "character_bible.json")) if a.story else {}
+    parts = write_parts(a.out, plan, items, sh, cam, chosen, by, anim_log, notes, gens, miss, platform, fps, bible)
     # QA
     res, weak = qa(plan, items, sh, ups, gens, lic, brief)
+    res.append(("Pacing rules (hype 0.3-1.2 s, emotional 2-5 s, no repeated framing/direction/move)",
+                "PASS" if not parts["pacing"] else "WARN", f"{len(parts['pacing'])} issue(s): see edit_plan.md"))
+    res.append(("VFX rules", "PASS" if not parts["vfx_notes"] else "FAIL", "; ".join(parts["vfx_notes"]) or "met"))
+    res.append(("Prompt lint (no vague words)", "PASS" if not parts["lint"] else "FAIL",
+                f"{parts['cards']} cards" + (f"; {len(parts['lint'])} problem(s)" if parts["lint"] else "")))
     if chosen:
         moves = [c["move"] for c in cam]
         res.append(("Camera variety (≥ 6 moves, no repeats in a row)",

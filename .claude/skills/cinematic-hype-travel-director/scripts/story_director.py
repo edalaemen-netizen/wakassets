@@ -75,6 +75,13 @@ def exif_facts(path):
         fn = sub.get(33437)
         if fn:
             out["aperture"] = round(float(fn), 1)
+        iso = sub.get(34855)
+        if iso:
+            out["iso"] = int(iso[0] if isinstance(iso, tuple) else iso)
+        et = sub.get(33434)
+        if et:
+            et = float(et)
+            out["shutter"] = f"1/{round(1 / et)}" if 0 < et < 1 else f"{et:g}s"
         dt = sub.get(36867) or ex.get(306)
         if dt:
             try:

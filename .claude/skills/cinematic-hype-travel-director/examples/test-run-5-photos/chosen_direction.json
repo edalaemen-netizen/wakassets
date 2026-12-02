@@ -1,0 +1,83 @@
+{
+ "letter": "A",
+ "title": "I Didn't Expect Rasdhoo",
+ "story": "unexpected",
+ "story_name": "'What I did not expect' reveal",
+ "engine": "pulse",
+ "structure": "expectation (calm, ordinary) \u2192 small surprises \u2192 the big reveal on the drop \u2192 new normal",
+ "emotional_curve": "flat \u2192 raised eyebrow \u2192 wow \u2192 grin",
+ "hook": "on-screen line 'I didn't expect this\u2026' (lands within 2 s)",
+ "ending": "the reveal shot, held",
+ "text_style": "one line per surprise",
+ "manual": [],
+ "camera": [
+  "whip pan",
+  "FPV dive",
+  "handheld shake",
+  "rack focus",
+  "top-down",
+  "slow-motion float",
+  "reveal from behind an object"
+ ],
+ "look": "kodak-warm",
+ "look_desc": "analog Kodak emulation: warm skin, golden highlights, rich reds, gentle roll-off",
+ "light": "natural, warm",
+ "kelvin": "4800K",
+ "grain": "fine",
+ "light_arc": "moody opening that opens into sunlight",
+ "skin": "skin protected: hue qualifier on skin, highlights warm \u2264 +7, no orange push",
+ "rhythm": {
+  "cuts": [
+   "beat-synced hard cut",
+   "smash cut",
+   "cut on action",
+   "jump cut"
+  ],
+  "transitions": [
+   "crossfade through a colour",
+   "shutter flash",
+   "light leak flash",
+   "split screen"
+  ],
+  "durations": "hype 0.25-0.5 s / emotional 1.5-2.5 s"
+ },
+ "vfx": [
+  "film burn",
+  "light streaks",
+  "freeze-frame with sound drop",
+  "double exposure",
+  "colour pop on a single object"
+ ],
+ "surprise": "a whisper of natural sound in total silence before the drop",
+ "sound": "tropical house",
+ "bpm": "100-115",
+ "music_source": "Uppbeat / Pixabay Music (tropical house)",
+ "sound_layers": "ambience bed (place) \u00b7 foley (actions) \u00b7 whooshes on transitions \u00b7 riser \u2192 impact on the drop \u00b7 music ducked \u22126 dB under natural sound / voice",
+ "keywords": [
+  "flat",
+  "raisedeyebrow",
+  "sunny",
+  "marimba",
+  "analog",
+  "Kodak"
+ ],
+ "why": "For Rasdhoo: 5 assets with 3 people shots and 1 place shots; tropical house gives it a different heartbeat.",
+ "build": {
+  "concept": "pulse",
+  "grade": "kodak-warm",
+  "film": true,
+  "transitions": [
+   "colorfade",
+   "shutter",
+   "leak"
+  ]
+ },
+ "summary": [
+  "Story: 'What I did not expect' reveal: expectation (calm, ordinary) \u2026 the reveal shot, held",
+  "Camera: whip pan, FPV dive, handheld shake, rack focus (+3 more)",
+  "Light & colour: analog Kodak emulation; moody opening that opens into sunlight",
+  "Rhythm: smash cut, crossfade through a colour; hype 0.25-0.5 s / emotional 1.5-2.5 s",
+  "VFX & sound: film burn, a whisper of natural sound in total sile\u2026; tropical house (100-115 BPM)"
+ ],
+ "id": "rasdhoo|2026-12-02|unexpected|kodak-warm"
+}

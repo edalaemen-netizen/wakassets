@@ -1,5 +1,52 @@
 # Changelog
 
+## 2026-12-02 (d): Editing, VFX + SFX, prompt generation
+**Audit:**
+- The skill had a shot list but no section structure, no shot size, purpose, music cue or colour column.
+- Pacing was unenforced: 0.24 s cuts, no breath section, repeated framing.
+- There were no title or subtitle specs, no Premiere or generic sheet, no versions or reframing, and no voiceover or ducking.
+- VFX were only the engine effects, with no catalogue, intensities, fallbacks or rules.
+- SFX had no timecoded cues, no foley, UI or text sounds, and no mix check.
+- Prompts covered only Higgsfield image-to-video: no image template, no safe/bold variants, no adaptation per tool, no fix list, no lint.
+
+**Added:**
+- **`editing.py`:**
+  - music sections with energy-based builds and breaks;
+  - shot size;
+  - focus point and reframing;
+  - the pacing report;
+  - platform title and subtitle specs;
+  - the teaser plan.
+- **`build_edit.py`:**
+  - the energy curve is saved in the plan;
+  - hype cuts are at least 0.3 s, and the last cut absorbs any sliver;
+  - `breath_pass`: 2–5 s holds that never outlast their source (photos get a Ken Burns move);
+  - `variety_pass`: no repeated framing or direction;
+  - a check that reports any segment longer than its clip;
+  - `--voiceover`, `--voiceover-at`, `--duck-db`.
+- **`sound_design.py`:** ducking (clamped to 4–8 dB), voiceover mixed first, speech detection.
+- **`vfx_sfx.py`:** the 33-effect catalogue with rule enforcement, the timecoded SFX cue map, the mix check.
+- **`prompt_cards.py`:** image and video templates, consistency and realism blocks, the verbatim negative, SAFE/BOLD variants, notes for 6 tools,
+  fix lists, vague-word lint, the master prompt sheet.
+- **`production_pack.py`:**
+  - new files: `edit_plan.md/.csv`, `titles_subtitles.md`, `build_premiere.md`, `build_any_editor.md`, `versions.md`, `vfx_plan.md`,
+    `sfx_cues.md/.csv`, `prompt_cards.md`, `master_prompt_sheet.md`;
+  - new QA rows: pacing, VFX rules, prompt lint.
+- **`selftest.py`:** section 10.
+
+**Fixed during testing:**
+- A breath hold used a 0.4 s clip for 3.2 s and would have frozen.
+- Breath holds came out under 2 s.
+- Slivers before the drop and chapter ends.
+- The breath timings in the documents didn't match the engine.
+- "Consecutive" was counted across bursts.
+- 0 Blender scripts were written while the VFX plan called for parallax.
+- SAFE prompts used a fast whip pan.
+- An "eye-level" angle on a top-down photo.
+- A skin realism block on scene shots.
+- A truncated consistency block.
+- Invented camera data.
+
 ## 2026-12-02 (c): Creative Direction Engine
 **Audit:**
 - The skill proposed concepts, but they weren't the full A/B/C directions: no camera style, light arc, rhythm, VFX or sound identity, and no 5-line summary or keywords.

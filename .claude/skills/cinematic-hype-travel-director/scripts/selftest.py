@@ -438,6 +438,103 @@ def test_creative_engine(tmp):
     ok("critique: a broken variety rule blocks delivery (score capped at 7)", r["score"] <= 7 and "fix rule" in r["verdict"])
 
 
+def test_three_parts(tmp):
+    print("10. editing plan, VFX/SFX, prompt cards")
+    import editing as ED
+    import vfx_sfx as VS
+    import prompt_cards as PC
+    casting = synthetic_casting(tmp)
+    items = json.load(open(casting))["items"]
+    by = {r["file"]: r for r in items}
+    period = 60 / 125
+    energy = [0.4] * 32 + [1.0] * 40 + [0.35] * 10 + [1.0] * 42  # build, drop at 16 s, a break ~36-41 s
+    music = {"beats": [i * period for i in range(int(62 / period))], "period": period, "drop": 16.32, "total": 62.0,
+             "bpm": 125.0, "energy": energy}
+    builds, breaks = ED.energy_events(energy, 0.5, 16.32)
+    ok(f"music analysis finds the break after the drop ({breaks})", any(34 <= a <= 38 for a, b in breaks))
+    rng = random.Random(9)
+    pool = B.Pool(None, rng, casting=casting, story="pulse")
+    P, drop, end_t = B.run_story("pulse", music, pool, 30, 60.0, rng, {})
+    br = B.breath_pass(P, pool, music, drop, end_t)
+    B.variety_pass(P, pool)
+    t, gaps = 0.0, 0
+    for sg in P.segs:
+        gaps += abs(sg["t"] - t) > 0.5 / 30
+        t = sg["t"] + sg["frames"] / 30
+    holds = [sg for sg in P.segs if sg["kind"] == "breath" and sg["t"] > drop]
+    ok("breath pass builds 2-5 s holds and keeps the timeline gap-free",
+       br is not None and holds and all(2.0 - 0.05 <= h_["frames"] / 30 <= 5.05 for h_ in holds) and gaps == 0)
+    body = [sg for sg in P.segs if sg["kind"] == "body" and sg.get("speed", 1) == 1]
+    ok("hype cuts are never under 0.3 s", all(sg["frames"] / 30 >= 0.3 - 1 / 30 for sg in body),
+       str(sorted(sg["frames"] for sg in body)[:3]))
+    plan = {"length": end_t, "drop": drop, "period": period, "beats": music["beats"], "energy": energy,
+            "breath": P.breath, "segments": [{"t": sg["t"], "role": sg["role"]} for sg in P.segs]}
+    secs = ED.music_sections(plan)
+    ok("sections are ordered, cover the film, hook <= 2 s, peak starts on the drop",
+       secs[0]["start"] == 0 and secs[0]["end"] <= 2.0 and abs(secs[-1]["end"] - end_t) < 0.01
+       and all(a["end"] <= b["start"] + 1e-3 for a, b in zip(secs, secs[1:]))
+       and any(x["name"] == "peak" and abs(x["start"] - drop) < 0.01 for x in secs))
+    shots = [{"n": 1, "t": 0, "dur": 0.5, "kind": "body", "size": "wide", "dir": "left", "move": "push-in"},
+             {"n": 2, "t": 0.5, "dur": 0.5, "kind": "body", "size": "wide", "dir": "left", "move": "push-in"}]
+    rep = ED.pacing_report(shots, [{"name": "build", "start": 0, "end": 5, "kind": "hype"}])
+    ok("pacing check flags same framing, direction and move", sum("same" in r_ for r_ in rep) == 3)
+    x, y, w, h = ED.reframe(1920, 1080, 0.9, 0.5, "9:16")
+    ok("reframe crop stays inside the frame and keeps the aspect", 0 <= x and x + w <= 1920 and abs(w / h - 9 / 16) < 0.01)
+    # VFX rules
+    sh = [{"n": i + 1, "t": i * 2.0, "end": i * 2.0 + 2.0, "dur": 2.0, "kind": "body", "clips": [items[i]["file"]],
+           "fx": ["zoomthru", "leak"], "image": items[i]["type"] == "photo", "role": None} for i in range(10)]
+    rows, notes = VS.vfx_plan(sh, by, {"drop": 4}, {"vfx": ["colour pop on a single object", "double exposure"]}, True)
+    cnt = {}
+    for r_ in rows:
+        if r_["shot"] != "all":
+            cnt[r_["effect"]] = cnt.get(r_["effect"], 0) + 1
+    ok("no VFX more than 3 times in a film", all(v <= 3 for v in cnt.values()), str(cnt))
+    ok("no colour-changing compositing on faces", not any(r_["effect"] in VS.COLOUR_CHANGING and by[sh[r_["shot"] - 1]["clips"][0]]
+                                                         .get("faces") for r_ in rows if r_["shot"] != "all"))
+    ok("every VFX row has tool, layers, parameters, intensity 1-10, duration, fallback",
+       all(r_["tool"] and r_["layers"] and r_["params"] and 1 <= r_["intensity"] <= 10 and r_["duration"] and r_["fallback"]
+           for r_ in rows))
+    cues = VS.sfx_cues({"drop": drop, "period": period, "sfx": [[drop, "impact"], [drop, "riser"]],
+                        "texts": [[0.2, 2, "hello", "hook"]], "gap": [drop - 0.24, drop], "muffled": [],
+                        "segments": [{"t": sg["t"], "clip": os.path.basename(sg["clip"]["path"]) if sg["clip"] else "WHITE"}
+                                     for sg in P.segs]}, sh, by, secs)
+    layers = {c_["layer"] for c_ in cues}
+    ok("SFX map has ambience, foley, design, UI/text, silence and music-transition layers",
+       {"ambience", "design", "UI/text", "silence", "music transition"} <= layers)
+    ok("SFX cues are timecoded and sorted", all(c_["tc"] for c_ in cues) and [c_["t"] for c_ in cues] == sorted(c_["t"] for c_ in cues))
+    ok("mix rule: no SFX above the music", VS.mix_check() == [])
+    af = sound_design.music_filters([], [], 10.0, duck=[(2, 4)], duck_db=12)
+    ok("music ducking clamped to 4-8 dB", "volume=-8.0dB" in af)
+    vo = os.path.join(tmp, "vo.wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                    "aevalsrc='0.5*sin(2*PI*300*t)*(lt(t,1.5)+gt(t,3))':d=4.5", vo], check=True)
+    sp = sound_design.speech_spans(vo, 2.0)
+    ok(f"voiceover speech detected and shifted to film time ({sp})", len(sp) == 2 and abs(sp[0][0] - 2.0) < 0.1)
+    song = os.path.join(tmp, "song2.wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=220:d=6", "-ac", "2", song], check=True)
+    cmd = sound_design.mix_cmd(["-f", "lavfi", "-i", "color=c=black:s=64x64:r=30:d=6"], song, 0, 6.0,
+                               sound_design.music_filters([], [], 6.0, duck=sp), [], tmp, sfx=False, vo=(vo, 2.0))
+    r_ = subprocess.run(cmd + ["-f", "null", "-"], capture_output=True, text=True)
+    ok("mix with voiceover first + ducked music runs", r_.returncode == 0, r_.stderr[-300:])
+    # prompt cards
+    ok("lint catches vague words", PC.lint("a beautiful, amazing view") == ["amazing", "beautiful"])
+    note = {"file": "IMG_X.jpg", "subject": "A stone pier over turquoise water with a wooden boat moored on the left",
+            "action": "none", "motion": "the boat rocks slowly", "setting": "sea_surface", "people": 0}
+    item = {"file": "IMG_X.jpg", "role": "hero_place", "tags": ["ocean", "place"], "quality": 0.9}
+    safe = PC.video_prompt(item, note, "FPV dive", "fast", "midday", 5, "9:16", PC.consistency_block([], note, "fuji-cool"), [])
+    bold = PC.video_prompt(item, note, "FPV dive", "fast", "midday", 5, "9:16", PC.consistency_block([], note, "fuji-cool"), [],
+                           bold=True)
+    ok("SAFE uses a slow move, BOLD the direction's move", "slow" in safe.split("Camera: ")[1][:30] and "FPV" in bold)
+    ok("video prompt is time-ordered 0-2s / 2-4s / 4-5s", "0-2s:" in safe and "2-4s:" in safe and "4-5s:" in safe)
+    ok("consistency block copies the location word for word", note["subject"] in safe)
+    ok("scene shots get the material realism block", "real material textures" in safe and "pores" not in safe)
+    img = PC.image_prompt(item, note, {}, "midday", "fuji-cool", "wide", "9:16", "Consistency: x.", False)
+    ok("image prompt follows the template and flags assumed camera data",
+       all(k in img for k in ("Light:", "Composition:", "Camera:", "Colour:", "Imperfections:", "Aspect ratio 9:16",
+                              "assumed")))
+    ok("negative prompt verbatim", PC.NEGATIVE.startswith("plastic skin, warped hands, extra fingers, melting hair, face drift"))
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="pulse_selftest_")
     try:
@@ -450,6 +547,7 @@ def main():
         test_production_pack(tmp)
         test_animation_guard(tmp)
         test_creative_engine(tmp)
+        test_three_parts(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{'ALL PASSED' if not FAIL else str(len(FAIL)) + ' FAILED: ' + ', '.join(FAIL[:10])}")
