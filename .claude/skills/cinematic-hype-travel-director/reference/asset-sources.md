@@ -1,16 +1,16 @@
 # Asset and tool sources (GitHub first, free first)
 
-**Status: NOT verified live.** This session could only read this repository, so stars, last push and licences below come from
+**Status:** the 4 repos marked ✔ were cloned and read on 2026-12-02 (licence file, README, last commit). Everything else is from
 general knowledge and may be outdated. Before using any item run the check at the end, read its licence, and log it in `licensing.md`.
 If a licence is unclear, do not use the asset.
 
 ## Blender
 | Need | Repo | Notes |
 |---|---|---|
-| Drive Blender from Claude | `ahujasid/blender-mcp` | MCP server + add-on; also the Higgsfield "use Blender" MCP (`/use-blender`, package `fnf-blender-mcp`) which needs no add-on |
+| Drive Blender from Claude ✔ | `ahujasid/blender-mcp` (renamed **mcp-for-blender**; PyPI `mcp-for-blender`, `uvx blender-mcp` still works; last commit 2026-12-01) | GPL-3.0. Needs the Blender add-on running; 12 tools incl. Poly Haven / Sketchfab / Poly Pizza search+import (Poly Haven is CC0). Its README says the only official repo is `ahujasid/mcp-for-blender` and warns against ZIPs from other accounts. AI 3D generators (Meshy, Tripo, Hyper3D, Hunyuan3D) and its "premium" mode are PAID: estimate first. Alternative: Higgsfield `/use-blender` (`fnf-blender-mcp`), no add-on |
 | Official source / Python API | `blender/blender` | GPL; the `bpy` module is on PyPI (used by `motion_reference.py` tests) |
 | Free HDRIs, textures, models | Poly Haven (polyhaven.com, API repo `Poly-Haven/Public-API`) | CC0: the safest asset source; site, not a repo |
-| Depth maps for 2.5D parallax | `DepthAnything/Depth-Anything-V2` | check which model size: the small one is Apache-2.0, larger ones are non-commercial |
+| Depth maps for 2.5D parallax ✔ | `DepthAnything/Depth-Anything-V2` (code Apache-2.0; last commit 2026-03-24) | **Only the Small model (24.8M) is Apache-2.0; Base and Large are CC-BY-NC-4.0 (non-commercial)**; weights are downloaded from Hugging Face. Use Small for anything monetised. `run.py` makes a depth map from an image, `run_video.py` from a video |
 
 ## Video AI, upscaling, interpolation
 | Need | Repo | Notes |
@@ -33,8 +33,8 @@ If a licence is unclear, do not use the asset.
 | Need | Repo / source | Notes |
 |---|---|---|
 | Subtitles, speech spans | `openai/whisper`, `SYSTRAN/faster-whisper` | MIT |
-| Retro and UI blips generated locally | `chr15m/jsfxr` | generates sounds, so no download licence issue |
-| Sound library API | `MTG/freesound` (Freesound.org) | licence is **per sound** (CC0 / CC-BY / non-commercial): log each one |
+| UI blips, pops, clicks generated locally ✔ | `chr15m/jsfxr` (UNLICENSE = public domain; last commit 2026-05-05) | `sfxr.js` + `sfxr-to-wav` (Node) turn parameters into WAV: sounds you generate carry no download licence. Retro/game flavour: good for text pops and UI ticks, not for whooshes or ambience |
+| Sound library ✔ | Freesound.org (its website source is `MTG/freesound`, AGPL-3.0) | The repo is the website code, **not the sounds**. Sounds and the API live on freesound.org (API key needed); licence is **per sound** (CC0 / CC-BY / non-commercial): log each one |
 | Generative audio | `facebookresearch/audiocraft` | code is MIT but model weights are non-commercial: do not use for a monetised film |
 | Free SFX/music sites (not GitHub) | Pixabay, Mixkit, Zapsplat, YouTube Audio Library, Uppbeat | read the licence page for each clip |
 
