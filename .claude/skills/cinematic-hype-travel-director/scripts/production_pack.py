@@ -25,7 +25,7 @@ import argparse, csv, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import grading, sound_design, story_director as SD, creative_engine as CE  # noqa: E402
-import editing as ED, vfx_sfx as VS, prompt_cards as PC  # noqa: E402
+import editing as ED, vfx_sfx as VS, prompt_cards as PC, motion_reference as MR  # noqa: E402
 
 BRIEF_FIELDS = {
     "trip_name": "What is the trip called (title for the film)?",
@@ -643,7 +643,7 @@ TECHNIQUES = {  # technique -> how to detect it in the plan (or None = editor-on
 }
 
 
-def write_parts(out, plan, items, sh, cam, chosen, by, anim_log, notes, gens, miss, platform, fps, bible):
+def write_parts(out, plan, items, sh, cam, chosen, by, anim_log, notes, gens, miss, platform, fps, bible, motion=None):
     secs = ED.music_sections(plan)
     cam_by = {c["shot"]: c for c in cam}
     texts = plan.get("texts", [])
@@ -784,7 +784,7 @@ def write_parts(out, plan, items, sh, cam, chosen, by, anim_log, notes, gens, mi
         w.writerows([[c_["tc"], c_["layer"], c_["sound"], c_["source"], c_["db"], c_["eq"], c_["reverb"], c_["sync"]] for c_ in cues])
     # prompt cards
     look = (chosen or {}).get("look") or plan.get("grade") or "natural"
-    cs, probs = PC.cards(items, sh, notes, gens, miss, cam, look, platform, bible, anim_log)
+    cs, probs = PC.cards(items, sh, notes, gens, miss, cam, look, platform, bible, anim_log, motion)
     open(os.path.join(out, "prompt_cards.md"), "w").write(PC.render_cards(cs, probs))
     open(os.path.join(out, "master_prompt_sheet.md"), "w").write(PC.master_sheet(cs))
     return {"sections": secs, "pacing": pac, "vfx_notes": vnotes, "cues": len(cues), "cards": len(cs), "lint": probs}
@@ -1060,7 +1060,19 @@ def main():
     open(os.path.join(a.out, "licensing.md"), "w").write("\n".join(Lh) + "\n")
 
     bible = SD.AG.load_bible(os.path.join(a.story, "character_bible.json")) if a.story else {}
-    parts = write_parts(a.out, plan, items, sh, cam, chosen, by, anim_log, notes, gens, miss, platform, fps, bible)
+    # Blender motion references: the movement of every generated shot (grey blockout -> Higgsfield)
+    apf = os.path.join(a.story, "approvals.json") if a.story else ""
+    approvals = json.load(open(apf)) if apf and os.path.exists(apf) else {}
+    mdir = os.path.join(a.out, "motion_refs")
+    specs = MR.auto_specs(gens, anim_log, notes, cam, miss, platform)
+    mrs = [MR.build(s_, mdir, bible, approvals, {n["file"]: n for n in notes}, quiet=True) for s_ in specs]
+    if mrs:
+        MR.write_cards(mrs, os.path.join(mdir, "motion_refs.md"))
+    motion = {}
+    for s_, r_ in zip(specs, mrs):
+        motion[s_["key"]] = r_
+    parts = write_parts(a.out, plan, items, sh, cam, chosen, by, anim_log, notes, gens, miss, platform, fps, bible,
+                        motion)
     # QA
     res, weak = qa(plan, items, sh, ups, gens, lic, brief)
     res.append(("Pacing rules (hype 0.3-1.2 s, emotional 2-5 s, no repeated framing/direction/move)",
@@ -1068,6 +1080,13 @@ def main():
     res.append(("VFX rules", "PASS" if not parts["vfx_notes"] else "FAIL", "; ".join(parts["vfx_notes"]) or "met"))
     res.append(("Prompt lint (no vague words)", "PASS" if not parts["lint"] else "FAIL",
                 f"{parts['cards']} cards" + (f"; {len(parts['lint'])} problem(s)" if parts["lint"] else "")))
+    if mrs:
+        bad = [r_["id"] + ": " + r_["problems"][0] for r_ in mrs if r_["problems"]]
+        nb_ = sum(1 for r_ in mrs if r_["blocked"])
+        res.append(("Motion references (Blender blockout: in frame, planted feet, real speeds, face-safe camera)",
+                    "PASS" if not bad else "FAIL",
+                    f"{len(mrs)} built" + (f", {nb_} blocked (consent/approval)" if nb_ else "") +
+                    (f"; {'; '.join(bad)}" if bad else "") + ": see motion_refs/motion_refs.md"))
     if chosen:
         moves = [c["move"] for c in cam]
         res.append(("Camera variety (≥ 6 moves, no repeats in a row)",

@@ -535,6 +535,89 @@ def test_three_parts(tmp):
     ok("negative prompt verbatim", PC.NEGATIVE.startswith("plastic skin, warped hands, extra fingers, melting hair, face drift"))
 
 
+def test_motion_reference(tmp):
+    print("\n[11] motion references (Blender blockout -> Higgsfield)")
+    import motion_reference as MR
+    out = os.path.join(tmp, "mr")
+    # every action x camera move x aspect plans cleanly: in frame, plausible, face-safe
+    bad, n = [], 0
+    for act in MR.ACTIONS:
+        for mv in ("push-in", "orbit", "static", "crane up", "gimbal glide", "follow", "tilt reveal"):
+            for asp in ("9:16", "16:9"):
+                n += 1
+                r = MR.build({"id": f"A{n}", "subjects": [{"proxy": "mannequin", "action": act}], "camera": {"move": mv},
+                              "aspect": asp, "duration": 5, "subject_images": ["a.jpg"]}, out, quiet=True)
+                if r["problems"]:
+                    bad.append((act, mv, asp, r["problems"][0]))
+    ok(f"{n} person motion specs: subject in frame, planted feet, joint limits, real speeds, face-safe camera",
+       not bad, str(bad[:2]))
+    bad = []
+    for o in MR.OBJECTS:
+        for mv in ("push-in", "orbit", "drone-style rise", "FPV dive", "whip pan", "top-down", "dolly zoom"):
+            r = MR.build({"id": "O", "subjects": [{"proxy": o}], "camera": {"move": mv}, "duration": 5}, out, quiet=True)
+            if r["problems"]:
+                bad.append((o, mv, r["problems"][0]))
+    ok("object proxies (boat, board, drone, ...) with every non-face camera move", not bad, str(bad[:2]))
+    bad = [mv for mv in MR.CAMERA if MR.build({"id": "C", "subjects": [], "camera": {"move": mv}, "duration": 5}, out,
+                                               quiet=True)["problems"]]
+    ok("camera-only references for all 22+ camera moves", not bad, str(bad))
+    # rules
+    r = MR.build({"id": "F", "subjects": [{"proxy": "mannequin", "action": "wave"}], "camera": {"move": "whip pan",
+                  "speed": "fast"}, "subject_images": ["a.jpg"], "who": []}, out, quiet=True)
+    ok("people never get a fast or non-face-safe camera move", r["spec"]["camera"]["move"] == "push-in"
+       and r["spec"]["camera"]["speed"] == "slow" and r["notes"])
+    ok("a person proxy without a checked approved still is blocked and nothing is requested",
+       r["blocked"] and r["request"] is None)
+    r = MR.build({"id": "S", "subjects": [{"proxy": "mannequin", "action": "wave"}], "camera": {"move": "push-in"},
+                  "duration": 3}, out, quiet=True)
+    ok("duration outside 4-30 s is flagged", any("duration" in p for p in r["problems"]))
+    r = MR.build({"id": "P", "subjects": [{"proxy": "boat"}], "camera": {"move": "orbit"}, "route": "genjutsu_replace"},
+                 out, quiet=True)
+    ok("object replace without a plate falls back to seedance_omni", r["spec"]["route"] == "seedance_omni")
+    r = MR.build({"id": "Q", "subjects": [{"proxy": "mannequin", "action": "walk", "label": "Chaimae"}],
+                  "camera": {"move": "follow"}, "subject_images": ["a.jpg"], "who": ["P1"]}, out,
+                 bible={"P1": {"id": "P1", "label": "Person A", "name": "Chaimae", "consent_animate": True,
+                               "appearance": "long dark hair, beard", "enhancement_level": "none"}},
+                 approvals={"a.jpg": {"approved": True, "level": "none"}},
+                 notes_by={"a.jpg": {"file": "a.jpg", "people": 1, "who": ["P1"]}}, quiet=True)
+    body = json.dumps(r["request"]) if r["request"] else ""
+    ok("consented, approved person: request built with the label, never the name", r["request"] and "Chaimae" not in
+       body and "Chaimae" not in open(r["script"]).read() and r["spec"]["route"] == "kling_motion_control")
+    r2 = MR.build({"id": "Q2", "subjects": [{"proxy": "mannequin", "action": "walk"}], "camera": {"move": "follow"},
+                   "subject_images": ["a.jpg"], "who": ["P1"], "route": "seedance_omni", "start_image": "a.jpg"}, out,
+                  bible={"P1": {"id": "P1", "label": "Person A", "name": "Chaimae", "consent_animate": True,
+                                "appearance": "long dark hair, beard", "enhancement_level": "none"}},
+                  approvals={"a.jpg": {"approved": True, "level": "none"}},
+                  notes_by={"a.jpg": {"file": "a.jpg", "people": 1, "who": ["P1"]}}, quiet=True)
+    pr = r2["request"]["body"]["prompt"] if r2["request"] else ""
+    ok("Seedance people prompt: verbatim positive + negative blocks, blockout-only clause, label not name",
+       MR.AG.POSITIVE in pr.lower() and MR.AG.NEGATIVE in pr and "ONLY as a movement guide" in pr
+       and "Person A" in pr and "Chaimae" not in pr, pr[:200])
+    r = MR.build({"id": "W", "subjects": [{"proxy": "mannequin", "action": "wave"}, {"proxy": "mannequin"}],
+                  "camera": {"move": "push-in"}, "subject_images": ["a.jpg", "b.jpg"], "who": ["P1", "P2"],
+                  "route": "kling_motion_control"}, out, quiet=True)
+    ok("a route that takes fewer subjects than planned is flagged", any("at most" in p for p in r["problems"]))
+    q = MR.build({"id": "Z", "subjects": [], "camera": {"move": "slider move"}, "refs": ["x.jpg"], "start_image": "x.jpg"},
+                 out, quiet=True)["request"]
+    ok("seedance request: start image + video reference, prompt <= 1500", q["body"]["prompt"] and
+       len(q["body"]["prompt"]) <= 1500 and any(m["role"] == "video_references" for m in q["body"]["medias"]))
+    # the generated Blender script is valid Python and carries per-frame keys
+    src = open(os.path.join(out, "A1_blender.py")).read()
+    ok("Blender script compiles, uses Workbench, keys every frame, verifies itself",
+       compile(src, "x", "exec") and "BLENDER_WORKBENCH" in src and "keyframe_insert" in src and "verify" in src)
+    mp4 = os.path.join(tmp, "pan.mp4")
+    for nm, vf in (("pan", "color=c=gray:s=320x180:d=2:r=24,drawgrid=w=20:h=20:t=2:c=white,crop=200:180:t*30:0"),
+                   ("still", "color=c=gray:s=320x180:d=2:r=24,drawgrid=w=20:h=20:t=2:c=white,crop=200:180:60:0")):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", vf, "-pix_fmt", "yuv420p",
+                        os.path.join(tmp, nm + ".mp4")], check=True)
+    try:
+        same = MR.check(os.path.join(tmp, "pan.mp4"), os.path.join(tmp, "pan.mp4"))["motion_match"]
+        diff = MR.check(os.path.join(tmp, "pan.mp4"), os.path.join(tmp, "still.mp4"))["motion_match"]
+        ok("check(): a pan matches itself and does not match a static clip", same >= 0.9 and diff < 0.7, f"{same} {diff}")
+    except ImportError:
+        ok("check(): OpenCV missing (aid only, skipped)", True)
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="pulse_selftest_")
     try:
@@ -548,6 +631,7 @@ def main():
         test_animation_guard(tmp)
         test_creative_engine(tmp)
         test_three_parts(tmp)
+        test_motion_reference(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{'ALL PASSED' if not FAIL else str(len(FAIL)) + ' FAILED: ' + ', '.join(FAIL[:10])}")

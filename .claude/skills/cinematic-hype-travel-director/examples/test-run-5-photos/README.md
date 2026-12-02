@@ -51,3 +51,6 @@ Direction A ("I Didn't Expect Rasdhoo": reveal story, kodak-warm, tropical house
 | `prompt_cards.md`, `master_prompt_sheet.md` | 4 cards (3 animated photos and 1 missing establishing shot): image and video prompts, SAFE/BOLD, negative, settings, QC, fallback, fix list, tool adaptation |
 
 The breath section is held 2–5 s on a photo with a Ken Burns move (no clip in this tiny gallery is long enough). The people photos stay blocked, so there are no people cards. **No video was rendered and nothing paid ran.**
+
+## Blender motion references (fifth upgrade)
+`motion_refs/`: 4 motion references (3 animated photos + 1 missing shot), each a Blender script for a grey blockout video that carries only the camera movement, plus `motion_refs.md` with the Higgsfield request (Seedance omni-reference: start photo + motion video + prompt). The two photos with people are still blocked, so no mannequin shot exists here. `prompt_cards.md` now lists the MOTION-REF prompt first and keeps the text-only prompts as fallback. **No generation ran, nothing paid.** `selftest.py` section 11 plans 182 person specs (every action × move × aspect), the object proxies and every camera move, and checks consent, labels and prompt limits.

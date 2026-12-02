@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-02 (e): Blender motion references for Higgsfield
+**Audit:**
+- Generated shots were steered by text only, so the camera and subject movement was left to the model's guess.
+- Higgsfield has motion-transfer routes (Kling 3.0 Motion Control, Genjutsu motion control and object replace, Seedance omni-reference with a video reference), and the skill used none of them.
+
+**Added:**
+- **`motion_reference.py`:**
+  - builds a grey clay blockout in Blender for any person or object proxy;
+  - 13 person actions (forward-kinematics mannequin, planted feet, joint limits), 5 object actions, 22 camera moves;
+  - writes a Blender script per shot that keys every frame, renders 720p (Workbench, no textures) and checks itself;
+  - picks the Higgsfield route, builds the request and the prompt, and checks the result's camera motion against the blockout.
+- **Checks before any upload:** subject in frame on every frame, planted feet, joint limits, plausible speeds, face-safe slow camera for people, duration 4–30 s.
+- **Same guard as every animation:** consent, approval, identification, labels instead of names, verbatim positive/negative blocks.
+- **`production_pack.py`:** `motion_refs/` folder, a MOTION-REF prompt first on each card (text prompts stay as fallback), a QA row.
+- **`selftest.py`:** section 11.
+
+**Fixed during testing:**
+- A fixed camera lost a walking person; a diver was lost under the opaque water; a camera sank with a dive or bobbed with a jump.
+- A lying person and a boat were unreadable from eye level (now a high angle for horizontal shapes).
+- Top-down photos got an eye-level blockout (now elevation 70° from the vision note).
+- The roll direction of the Dutch tilt was inverted.
+- Two people were placed the wrong way round for some camera angles.
+- A person proxy with no approved still was not blocked.
+
+**Known limits:**
+- Blender is run on the user's PC; here it was checked with the pip `bpy` module (stills and one 4 s clip).
+- The Higgsfield routes were checked with `models_explore` only. No generation has run, so how well each model follows a grey blockout is unverified until the first approved test clip.
+
 ## 2026-12-02 (d): Editing, VFX + SFX, prompt generation
 **Audit:**
 - The skill had a shot list but no section structure, no shot size, purpose, music cue or colour column.

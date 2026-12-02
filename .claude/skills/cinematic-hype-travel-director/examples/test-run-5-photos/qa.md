@@ -16,6 +16,7 @@
 | Pacing rules (hype 0.3-1.2 s, emotional 2-5 s, no repeated framing/direction/move) | WARN | 1 issue(s): see edit_plan.md |
 | VFX rules | PASS | met |
 | Prompt lint (no vague words) | PASS | 4 cards |
+| Motion references (Blender blockout: in frame, planted feet, real speeds, face-safe camera) | PASS | 4 built: see motion_refs/motion_refs.md |
 | Camera variety (≥ 6 moves, no repeats in a row) | PASS | 6 distinct over 19 shots |
 | Originality (self-critique) | PASS | 10/10: deliver |
 

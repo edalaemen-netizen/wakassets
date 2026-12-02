@@ -345,6 +345,34 @@ python3 scripts/production_pack.py --casting casting/casting.json --plan film.pl
 - **Optional vision-note fields** that sharpen the prompts: `expression`, `gaze`, `location_detail`, `weather`, `angle`,
   `timeline` (3 steps), `end_frame`.
 
+## PART 4: BLENDER MOTION REFERENCES → HIGGSFIELD (`scripts/motion_reference.py`)
+For generated shots, design the **movement** in Blender and let Higgsfield supply the **look**. The Blender video is a
+grey clay blockout used for movement only: it never appears in the film.
+1. **Spec per shot** (`auto` writes them from the generation plan and camera plan): who or what moves (a mannequin
+   or an object proxy: box, board, boat, kayak, drone, capsule, bird), the action, the camera move, framing, duration
+   (4–30 s), fps, aspect. 13 person actions (walk, run, jump, dive, wave, sit, lie in a hammock, float…), 5 object actions, 22 camera moves.
+2. **`python3 scripts/motion_reference.py auto --story story --production production`** (also runs inside
+   `production_pack.py`) writes `production/motion_refs/MRxx_blender.py` + `motion_refs.md` with the request for each shot.
+3. **Run on the user's PC** (`blender -b -P MRxx_blender.py`; `-- --preview` gives 3 stills, `-- --no-render` only verifies).
+   Output: `MRxx_motion.mp4` (720p, no textures, no text). A checker floor and posts make the camera motion readable.
+4. **Upload** the motion video and the approved reference image(s) (`media_upload` → `media_confirm`), then **estimate and
+   wait for approval** as always.
+5. **Route** (checked with `models_explore`):
+   - `kling_motion_control` (`motion_control` tool, Kling 3.0): ONE approved person + the motion video, no prompt; the scene comes from the photo.
+   - `genjutsu_motion` (`hf_mult_motion_control`): 2+ people, one proxy per person.
+   - `seedance_omni` (`seedance_2_5` omni_reference): start image + video reference + prompt. Camera-only moves on place photos and missing shots.
+   - `genjutsu_replace` (`hf_mult_replace_object`): swap a proxy object for the user's real one; needs plate mode (real photo as backdrop, small camera moves).
+6. **Checks built in, before any upload:**
+   - the subject stays in frame on every frame;
+   - feet are planted when walking, joints stay within limits, speeds are physically plausible;
+   - people get only face-safe camera moves at slow speed (≤ 1.5 m/s, ≤ 45°/s view rotation);
+   - the Blender scene re-checks its own joint and camera positions (error under 1 mm).
+7. **Same rules as every animation:** consent, approval and identification via `animation_guard.check_people`; the prompt says
+   "Person A" (never a name) and repeats the verbatim positive/negative blocks; it adds "copy only the movement; no grey clay,
+   checkerboard or studio look". Result gate: score vs the approved still (≥ 9) + `motion_reference.py check --ref MR01_motion.mp4 --result clip.mp4`
+   (does the camera move like the blockout?). Three failures = the real photo with a parallax move.
+8. **Blender not installed on the user's PC?** Say so, give the manual steps, and use the text-only prompts (the card keeps them as fallback).
+
 ## Tool routing (tag every shot)
 | Tool | Use | Cost |
 |---|---|---|
@@ -390,7 +418,7 @@ Also look at a contact sheet of the render by eye: do the faces and hands in gen
 
 ## Maintenance
 ```bash
-python3 scripts/selftest.py    # ~700 checks with null outputs: no rendering, no cost; exit 0 = all good
+python3 scripts/selftest.py    # ~780 checks with null outputs: no rendering, no cost; exit 0 = all good
 ```
 
 ## Requirements

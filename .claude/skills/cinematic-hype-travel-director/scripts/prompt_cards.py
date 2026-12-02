@@ -158,8 +158,11 @@ def consistency_block(persons, note, look):
     return f"Consistency: {chars + ' ' if chars else ''}{loc} Grade: {look}. Same seed and reference for every clip of this scene."
 
 
-def cards(items, plan_shots, notes, requests, missing, camera_plan, look, aspect, bible, anim_log):
-    """Build cards in timeline order. Returns (cards, problems)."""
+def cards(items, plan_shots, notes, requests, missing, camera_plan, look, aspect, bible, anim_log, motion=None):
+    """Build cards in timeline order. Returns (cards, problems). motion: {source file or missing id: motion ref}
+    from motion_reference.build; when present the Blender blockout drives the movement and the text-only
+    prompts become the fallback."""
+    motion = motion or {}
     by = {r["file"]: r for r in items}
     note_by = {n["file"]: n for n in notes}
     cam_by = {}
@@ -193,7 +196,9 @@ def cards(items, plan_shots, notes, requests, missing, camera_plan, look, aspect
             vids.append(("BOLD", video_prompt(r, n, move, speed, tod, dur, aspect, cons, persons, bold=True),
                          f"the direction's move ({move}): use if SAFE feels static and the gate score stays ≥ 9"))
         kind = "people" if persons or (n.get("people") or 0) > 0 else setting_of(r, n)
-        out.append(make_card(f"S{sh['n'] if sh else '?'}-{src}", sh, r, img, vids, q, kind, key, src, dur, aspect))
+        vids = with_motion(vids, motion.get(src))
+        out.append(make_card(f"S{sh['n'] if sh else '?'}-{src}", sh, r, img, vids, q, kind, key, src, dur, aspect,
+                             mref=motion.get(src)))
     for m in missing:
         n = {"subject": m["prompt"].split(": ", 1)[1].split(", of the SAME")[0], "action": "none",
              "motion": "slow camera move only", "setting": m.get("setting")}
@@ -211,8 +216,10 @@ def cards(items, plan_shots, notes, requests, missing, camera_plan, look, aspect
                          f"5s, 24 fps, {aspect}, natural motion blur. End frame: the widest view. {cons} {REALISM_SCENE}",
                  "use as the opener if SAFE is too calm")]
         q = {"params": dict(m["paid"]["params"], model=m["paid"]["model"])}
+        vids = with_motion(vids, motion.get(m["id"]))
         out.append(make_card(f"{m['id']}-{m['kind']}", None, {"role": "establishing"}, img, vids, q,
-                             m.get("setting", "land"), True, ", ".join(m["refs"]), 5, aspect, refs=m["refs"]))
+                             m.get("setting", "land"), True, ", ".join(m["refs"]), 5, aspect, refs=m["refs"],
+                             mref=motion.get(m["id"])))
     for c in out:
         for field in ("image_prompt",) + tuple(f"video_{v[0]}" for v in c["videos"]):
             text = c["image_prompt"] if field == "image_prompt" else next(v[1] for v in c["videos"] if f"video_{v[0]}" == field)
@@ -222,7 +229,19 @@ def cards(items, plan_shots, notes, requests, missing, camera_plan, look, aspect
     return out, probs
 
 
-def make_card(cid, sh, r, img, vids, q, kind, key, src, dur, aspect, refs=None):
+def with_motion(vids, mr):
+    """The Blender motion reference goes first; the text-only prompts stay as the fallback."""
+    if not mr or mr.get("blocked") or not mr.get("request"):
+        return vids
+    body = mr["request"]["body"]
+    text = body.get("prompt") or (f"(no prompt: {mr['request']['model']} takes the reference image + "
+                                  f"{mr['id']}_motion.mp4 only; scene from the image)")
+    return [("MOTION-REF", text, f"use first: the movement comes from the Blender blockout {mr['id']} "
+                                 f"({mr['spec']['route']}); see motion_refs/motion_refs.md")] + \
+        [(n, t, "text-only fallback (if the motion route is unavailable or fails the gate): " + w) for n, t, w in vids]
+
+
+def make_card(cid, sh, r, img, vids, q, kind, key, src, dur, aspect, refs=None, mref=None):
     p = q["params"]
     fixes = FIX.get(kind, FIX["land"])
     return {"id": cid, "t": sh["t"] if sh else 0.0, "tc": editing.tc(sh["t"]) if sh else "missing shot",
@@ -240,16 +259,23 @@ def make_card(cid, sh, r, img, vids, q, kind, key, src, dur, aspect, refs=None):
             "qc": ["start frame matches the reference exactly", "identity / shapes stable at start, middle, end",
                    "no flicker, no warping hands or structures", "light direction unchanged", "gate score ≥ 9"],
             "fallback": f"use the real photo ({src}) with a 2.5D parallax move (Blender) or a push-in", "fixes": fixes,
-            "key": key}
+            "key": key, "motion_ref": (f"{mref['id']}: {mref['summary']} → {mref['spec']['route']}"
+                                       + (" (BLOCKED: " + mref["blocked"][0] + ")" if mref.get("blocked") else "")
+                                       if mref else None)}
 
 
 def render_cards(cs, probs):
-    L = ["# Prompt cards", "", "One card per generated shot. Paste the SAFE video prompt first; the BOLD one only for key "
-         "shots that look static. Nothing paid runs before the credit estimate is approved.", ""]
+    L = ["# Prompt cards", "", "One card per generated shot. The movement comes from a Blender motion reference (MOTION-REF: "
+         "grey blockout video + the real reference image) whenever one exists; the text-only prompts are the fallback: "
+         "SAFE first, BOLD only for key shots that look static. Nothing paid runs before the credit estimate is "
+         "approved.", ""]
     if probs:
         L += ["**Lint problems (fix before use):**"] + [f"- {p}" for p in probs] + [""]
     for c in cs:
-        L += [f"## {c['id']}  ·  {c['tc']}", "", f"**Purpose:** {c['purpose']}", "",
+        L += [f"## {c['id']}  ·  {c['tc']}", "", f"**Purpose:** {c['purpose']}", ""]
+        if c.get("motion_ref"):
+            L += [f"**Motion reference (Blender):** {c['motion_ref']}", ""]
+        L += [
               "**Image prompt (start frame / still)**", "```", c["image_prompt"], "```"]
         for name, text, when in c["videos"]:
             L += [f"**Video prompt ({name})**: {when}", "```", text, "```"]
