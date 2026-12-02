@@ -768,10 +768,12 @@ def main():
     print(f"story {args.story}: {music['bpm']} BPM, drop at {drop:.2f}s, length {end_t:.2f}s, "
           f"{len(P.segs)} segments from {len(pool.clips)} items, {len(P.events)} SFX, grade {args.grade_ref or args.grade}")
     summary = [{"t": round(s["t"], 3), "frames": s["frames"], "kind": s["kind"], "fx": s["fx"], "role": s["role"],
+                "image": bool(s["clip"] and s["clip"]["image"]), "speed": s.get("speed", 1.0),
                 "clip": os.path.basename(s["clip"]["path"]) if s["clip"] else "WHITE", "src": s["src"]} for s in P.segs]
     plan_path = os.path.splitext(args.out)[0] + ".plan.json"
     json.dump({"story": args.story, "bpm": music["bpm"], "drop": drop, "length": end_t,
                "sfx": [[round(t, 3), n] for t, n in sorted(P.events)], "muffled": P.muffle, "filter_open": P.opening,
+               "texts": [list(x) for x in P.texts], "gap": P.gap,
                "segments": summary}, open(plan_path, "w"), indent=1)
     print(f"plan written to {plan_path}")
     t = 0.0

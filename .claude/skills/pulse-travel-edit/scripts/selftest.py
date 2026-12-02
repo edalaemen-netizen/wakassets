@@ -227,6 +227,50 @@ KNOWN_FX = {"pushin", "punch", "spin", "bars", "popflash", "fadein_white", "fade
             "filmroll"}
 
 
+def test_story_director(tmp):
+    print("6. story director + AI generation prompts")
+    import story_director as SD
+    item = {"file": "IMG_1.jpg", "role": "hero_people", "tags": ["people", "ocean"], "faces": 1, "quality": 0.9}
+    note = {"subject": "A man laughing in turquoise water", "wardrobe": "none", "action": "laughing",
+            "motion": "he shakes water from his hair", "mood": "joy", "keep": "his beard", "setting": "sea_surface",
+            "people": 1}
+    p = SD.compose_prompt(item, note, {}, "midday")
+    ok(f"prompt within limit ({len(p)} chars)", len(p) <= SD.PROMPT_LIMIT)
+    ok("prompt keeps identity + skin realism for people", "identical face" in p and "skin" in p)
+    ok("prompt ends with the Avoid clause", p.endswith("CGI look."))
+    ok("empty wardrobe ('none') is skipped", "wearing none" not in p)
+    turtle = dict(item, file="IMG_2.jpg", role="pause", tags=["people", "ocean"])
+    p2 = SD.compose_prompt(turtle, dict(note, subject="A sea turtle under coral", people=0, setting="underwater",
+                                        wardrobe="none", action="none"), {}, "day")
+    ok("vision 'people: 0' overrides a wrong 'people' tag (no identity clause)", "identical" not in p2)
+    ok("underwater setting gives underwater physics, not waves", "caustics" in p2 and "waves" not in p2)
+    long_note = dict(note, subject="x " * 300)
+    try:
+        SD.compose_prompt(item, long_note, {}, "day")
+        ok("over-long essentials are refused, never silently cut", False)
+    except ValueError:
+        ok("over-long essentials are refused, never silently cut", True)
+    ex = {"camera": "iPhone 15 Pro", "focal_35mm": 24, "aperture": 1.8}
+    ok("EXIF camera and lens go into the prompt", "iPhone 15 Pro, 24mm-equivalent lens, f/1.8" in SD.camera_line(ex, "land"))
+    ok("hailuo for faces", SD.choose_model(item, False) == "minimax_hailuo")
+    ok("seedance for scenes", SD.choose_model(dict(item, faces=0, tags=["place"]), False) == "seedance_2_5")
+    ok("premium heroes use cinema studio", SD.choose_model(item, True) == "cinematic_studio_3_0")
+    ok("durations respect model limits", SD.duration_for("minimax_hailuo", 3.0) in (6, 10)
+       and 4 <= SD.duration_for("seedance_2_5", 1.0) <= 30)
+    plan = {"segments": [{"clip": "P1.jpg", "image": True, "frames": 60, "role": "hero_place"},
+                         {"clip": "P2.jpg", "image": True, "frames": 2, "role": None},
+                         {"clip": "P3.jpg", "image": True, "frames": 15, "role": None}]}
+    photos = [{"file": f, "type": "photo", "role": r, "quality": 0.8, "tags": []} for f, r in
+              (("P1.jpg", "hero_place"), ("P2.jpg", "flash"), ("P3.jpg", "hero_ocean"), ("P4.jpg", "flash"))]
+    chosen = [r["file"] for r, _ in SD.animate_candidates(photos, plan, 8)]
+    ok(f"only photos the plan holds get animated ({chosen})", chosen == ["P1.jpg"])
+    req = SD.request_for(0, {"file": "P1.jpg"}, "prompt", "seedance_2_5", 2.0)
+    ok("seedance request: omni_reference + start_image + 1080p + 9:16 + no audio",
+       req["params"]["mode"] == "omni_reference" and req["params"]["medias"][0]["role"] == "start_image"
+       and req["params"]["resolution"] == "1080p" and req["params"]["aspect_ratio"] == "9:16"
+       and req["params"]["generate_audio"] is False)
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="pulse_selftest_")
     try:
@@ -235,6 +279,7 @@ def main():
         test_finishing(tmp)
         test_audio(tmp)
         test_planners(tmp)
+        test_story_director(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"\n{'ALL PASSED' if not FAIL else str(len(FAIL)) + ' FAILED: ' + ', '.join(FAIL[:10])}")

@@ -1,6 +1,6 @@
 ---
 name: pulse-travel-edit
-description: A professional, creative cinematic travel-edit studio. Acts as creative director, editor, storyteller, sound designer and colourist. From ALL of a user's trip photos and videos it picks the best shots (computer vision plus an editor's eye), pitches ORIGINAL story concepts tailored to that footage (colour journey, rewind, countdown, film roll, one-take, the crew, plus pulse and day), and renders an Instagram/TikTok reel with beat-synced cuts, flash bursts, speed ramps, reverse/stutter/freeze devices, match cuts by motion or colour, white flashes, light leaks, film texture, kinetic text, synthesised SFX (whoosh, riser, impact, splash, swell, click, heartbeat, tape-stop, rewind), J-cut natural sound, a -14 LUFS master and a colour grade. Reference reels are treated as inspiration, never templates. Includes delivery QC and a self-test. Use for travel/vacation/adventure reels, trip recaps, hype edits, "make something creative from my trip", "edit like this reel" (learn from it, don't copy it), choosing the best shots, or analysing a reference reel's editing, sound, VFX, grading or storytelling.
+description: A professional, creative cinematic travel-edit studio. Acts as creative director, editor, storyteller, sound designer and colourist. From ALL of a user's trip photos and videos it picks the best shots (computer vision plus an editor's eye), pitches ORIGINAL story concepts tailored to that footage (colour journey, rewind, countdown, film roll, one-take, the crew, plus pulse and day), and renders an Instagram/TikTok reel with beat-synced cuts, flash bursts, speed ramps, reverse/stutter/freeze devices, match cuts by motion or colour, white flashes, light leaks, film texture, kinetic text, synthesised SFX (whoosh, riser, impact, splash, swell, click, heartbeat, tape-stop, rewind), J-cut natural sound, a -14 LUFS master and a colour grade. Reference reels are treated as inspiration, never templates. Also writes the full screenplay and, with Higgsfield, turns photos into realistic identity-preserving video (detailed prompts: subject, skin, motion, light, camera from EXIF, 1080p) and upscales low-res media, always with a cost estimate and the user's consent. Includes delivery QC and a self-test. Use for travel/vacation/adventure reels, trip recaps, hype edits, "make something creative from my trip", "edit like this reel" (learn from it, don't copy it), choosing the best shots, or analysing a reference reel's editing, sound, VFX, grading or storytelling.
 ---
 
 # Cinematic travel hype studio
@@ -14,6 +14,7 @@ then pitch an *original* idea for each trip. Read `reference/creative-bible.md` 
 | File | What's in it |
 |---|---|
 | `reference/creative-bible.md` | **Read this first.** The creative process, the concept library, the vocabulary for inventing new concepts, taste rules and an originality check |
+| `reference/ai-generation-guide.md` | Photos to realistic video and upscaling with Higgsfield: rules, prompt anatomy, model choice, the exact MCP run, consent |
 | `reference/pro-playbook.md` | Story, shot selection, cutting, transitions and VFX, sound design, colour, export, QC, with sources |
 | `reference/maldives-reel-breakdown.md` | Reel 1 → `--story pulse`: flash-burst teaser, a drop, a white bookend |
 | `reference/mamon-reel-breakdown.md` | Reel 2 → `--story day`: a day in order, an underwater muffle that opens, white-flash chapters, a time-of-day grade, a group finale |
@@ -88,6 +89,31 @@ over the two reference-derived engines.
 | `onetake` | One continuous camera move | Direction-locked match on action; whip-spins to turn |
 | `characters` | Meet the crew | Freeze-frame name cards (cast `FILE=char:NAME` in review) |
 | `pulse`, `day` | The engines learned from the two reference reels | See section 3 |
+
+## 2c. Screenplay + AI generation (when photos should move, or media is low-res)
+```bash
+python3 scripts/build_edit.py --casting casting/casting.json --music song.mp3 --concept X --out reel.mp4 --plan-only
+python3 scripts/story_director.py draft --casting casting/casting.json --plan reel.plan.json --out story
+#   -> Claude opens EVERY listed photo and fills story/vision_notes.json (subject, wardrobe, action, people count,
+#      setting, mood, motion, keep). Describe only what is visible; never invent people or events.
+python3 scripts/story_director.py write --casting casting/casting.json --plan reel.plan.json --notes story/vision_notes.json \
+   --out story --concept X --place "Mamon Island" --sentence "strangers became family" [--premium] [--bridges]
+```
+**Outputs:**
+- `story/screenplay.md`: the one sentence, acts with time, cuts, sound and text, key shots, AI shots, upscales, post caption and hashtags, and an AI disclosure note.
+- `story/prompts.md`: every generation prompt.
+- `story/generation_plan.json`: the requests, upscales, models and uploads.
+
+Only photos the **plan** holds (a role, or 0.8 s or more on screen) get animated. A film-roll's stills stay still.
+
+**Then run Higgsfield exactly as in `reference/ai-generation-guide.md`:**
+1. `models_explore get` → `media_upload` + curl PUT + `media_confirm` → `story_director.py fill`.
+2. `estimate_video_cost` → **show the cost and wait for the user's yes**.
+3. `generate_video_batch` → `jobs_wait` → download the results.
+4. `story_director.py merge`, which adds the generated clips to the casting with their photo's role.
+5. Re-plan, render, QC, and check each generated clip's frame (faces and hands) before delivery.
+
+**Never spend credits without explicit consent. Never present generated footage as real without saying so.**
 
 ## 3. Story engines (know them so you can explain and steer)
 **pulse:**
