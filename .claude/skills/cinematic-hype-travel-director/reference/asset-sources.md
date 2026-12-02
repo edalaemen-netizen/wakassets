@@ -38,6 +38,18 @@ If a licence is unclear, do not use the asset.
 | Generative audio | `facebookresearch/audiocraft` | code is MIT but model weights are non-commercial: do not use for a monetised film |
 | Free SFX/music sites (not GitHub) | Pixabay, Mixkit, Zapsplat, YouTube Audio Library, Uppbeat | read the licence page for each clip |
 
+## VFX, transitions, overlays, LUTs (searched 2026-12-02)
+GitHub has little ready-made footage for VFX: overlays, light leaks and grain are mostly on websites with their own terms. What is on GitHub:
+| Need | Source | Licence / status |
+|---|---|---|
+| Transitions ✔ | `gre/gl-transitions` (121 GLSL transitions; last commit 2026-06-10) | MIT; per-file `// License:` header: 118 MIT, `InvertedPageCurl` BSD-3, `StereoViewer` BSD-2: all fine to use, keep the notice. Needs a GL renderer: the `ffmpeg-gl-transition` filter (no licence stated: do not rely on it) or `ffmpeg-concat` (MIT, Node). Our FFmpeg has 59 built-in `xfade` transitions and no GL filter, so use gl-transitions as a **reference to rebuild looks** in xfade, Resolve Fusion or Blender, not as a drop-in |
+| Light leaks, film grain, overlays | not on GitHub: PremiumBeat free grain set, Motion Array / VFX Footage free light leaks, Uppbeat overlays, Mixkit, Pexels, Pixabay | each site has its own terms (most are royalty-free, not CC0, some need attribution): log the page URL and licence per file. Our engine already makes procedural light leaks, grain, flashes and glitch with FFmpeg (no licence issue): prefer those |
+| LUTs | Q-DDL 800 free 3D LUTs (CC-BY, commercial use, attribution), G'MIC colour presets (`.cube`, licence not confirmed), FreeVisuals | not GitHub-hosted; confirm the licence on the page. `grading.py` has 16 built-in looks, no licence issue |
+| SFX ✔ | `arnofaure/free-sfx` | CC-BY 4.0 (credit the author), 2017, author says "more for experimenting than production". The repo is only the preview site: the sounds are a zip on studionora.ca (a host not allowed in this sandbox). Folders: Alert, Input, Music, SciFi, Voice, Woosh. Good for quick whooshes and UI sounds, not hero sounds |
+| CC0 SFX packs | OpenGameArt (opengameart.org CC0 sound collections) | CC0 per pack: check each pack's page |
+
+Not found on GitHub despite searching: an "awesome" list of CC0 video overlays or a CC0 LUT repository. Do not trust a repo that claims one without reading its LICENSE file.
+
 ## Fonts, LUTs, stock
 | Need | Source | Notes |
 |---|---|---|
