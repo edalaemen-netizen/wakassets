@@ -93,10 +93,44 @@ def analyse_music(path, bpm=None, drop=None):
 
 
 # ---------------------------------------------------------------- clip pool
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff")
+# which casting roles may fill each kind of slot, best first
+SLOT_ROLES = {"flash": ("flash", "body", "reserve"), "ease": ("flash", "body", "reserve"),
+              "breath": ("body", "flash", "reserve"), "body": ("body", "flash", "reserve")}
+
+
+def purity(tags, want):
+    """How cleanly a shot belongs to the burst theme (2 = pure, 1 = shared, 0 = off-theme)."""
+    if not want:
+        return 0
+    w = want[0]
+    if w in ("ocean", "underwater"):
+        return 2 if "underwater" in tags else (1 if "ocean" in tags and "people" not in tags else 0)
+    if w == "people":
+        return 2 if "people" in tags and "underwater" not in tags else 0
+    if w == "place":
+        return 2 if "place" in tags and "people" not in tags else (1 if "place" in tags else 0)
+    return 1 if w in tags else 0
+
+
 class Pool:
-    def __init__(self, folder, rng):
+    def __init__(self, folder, rng, casting=None):
         self.rng = rng
         self.clips = []
+        if casting:
+            for r in json.load(open(casting))["items"]:
+                if r["role"] == "reject" or not os.path.exists(r["path"]):
+                    continue
+                img = r["type"] == "photo"
+                tags = set(r["tags"])
+                if "underwater" in tags:
+                    tags.add("ocean")
+                self.clips.append({"path": r["path"], "dur": 3600.0 if img else r["duration"], "tags": tags,
+                                   "used": [], "role": r["role"], "image": img, "best_t": r.get("best_t", 0),
+                                   "peak_t": r.get("peak_motion_t", 0)})
+            if not self.clips:
+                raise SystemExit("casting has no usable items")
+            return
         for f in sorted(os.listdir(folder)):
             p = os.path.join(folder, f)
             if f.lower().endswith(VIDEO_EXT) and has_video(p):
@@ -107,12 +141,28 @@ class Pool:
                 tags = {t for t in TAGS if low.startswith(t + "_") or f"_{t}_" in low or low.startswith(t + "-")}
                 if "underwater" in tags:
                     tags.add("ocean")
-                self.clips.append({"path": p, "dur": d, "tags": tags, "used": []})
+                self.clips.append({"path": p, "dur": d, "tags": tags, "used": [], "role": None, "image": False,
+                                   "best_t": None, "peak_t": None})
         if not self.clips:
             raise SystemExit(f"no video clips found in {folder}")
         self.order = {}
 
-    def pick(self, want=(), avoid_last=None):
+    def pick(self, want=(), avoid_last=None, role=None, kind=None):
+        if role:  # a role the curator (and review) cast: use it once, then fall back
+            rc = [c for c in self.clips if c["role"] == role and not c["used"]]
+            if rc:
+                return rc[0]
+        if kind in SLOT_ROLES and any(c["role"] for c in self.clips):
+            roles = SLOT_ROLES[kind]
+            rc = [c for c in self.clips if c["role"] in roles and c is not avoid_last
+                  and (not want or c["tags"] & set(want))]
+            if kind in ("body", "breath"):
+                rc = [c for c in rc if not c["image"]] or rc
+            if rc:
+                # theme purity first (a burst stays on one theme, like the reference), then role, then freshness
+                pur = (lambda c: purity(c["tags"], want)) if kind in ("flash", "ease", "breath") else (lambda c: 0)
+                return sorted(rc, key=lambda c: (-pur(c), roles.index(c["role"]),
+                                                 len(c["used"]), self.rng.random()))[0]
         cands = [c for c in self.clips if c["tags"] & set(want)] if want else []
         if not cands:
             cands = [c for c in self.clips if not c["tags"]] or self.clips
@@ -125,8 +175,15 @@ class Pool:
                 return c
         return cands[0]
 
-    def window(self, clip, length, prefer_middle=False):
+    def window(self, clip, length, prefer_middle=False, moment=None):
         """Pick a source start that avoids windows already used in this clip."""
+        if clip["image"]:
+            clip["used"].append((0, length))
+            return 0.0
+        if moment is not None and not clip["used"]:
+            s = max(0.0, min(moment, clip["dur"] - length - 0.05))
+            clip["used"].append((s, s + length))
+            return s
         span = max(0.0, clip["dur"] - length - 0.05)
         tries = []
         for _ in range(12):
@@ -160,22 +217,30 @@ def plan(music, pool, fps, length, rng):
     segs = []  # (start_sec, dur_frames, clip, fx, kind)
     F = lambda t: int(round(t * fps))
 
-    def add(t0, t1, want, fx=(), kind="shot", middle=False):
+    def add(t0, t1, want, fx=(), kind="shot", middle=False, role=None):
         f0, f1 = F(t0), F(t1)
         if f1 - f0 < 1:
             return
         last = segs[-1]["clip"] if segs else None
-        c = pool.pick(want, avoid_last=last)
+        c = pool.pick(want, avoid_last=last, role=role, kind=kind)
         n = f1 - f0
-        src = pool.window(c, n / fps, prefer_middle=middle)
-        segs.append({"t": f0 / fps, "frames": n, "clip": c, "src": round(src, 3), "fx": list(fx), "kind": kind,
-                     "tags": sorted(c["tags"])})
+        moment = None
+        if c.get("role") == role and role:
+            moment = max(0.0, c["peak_t"] - 0.12) if role == "drop" else c["best_t"]
+        elif c.get("best_t") is not None and kind in ("hold", "breath", "body"):
+            moment = c["best_t"]
+        src = pool.window(c, n / fps, prefer_middle=middle, moment=moment)
+        fx = list(fx)
+        if c["image"] and kind not in ("flash", "ease") and "pushin" not in fx:
+            fx.append("pushin")  # Ken Burns so stills breathe
+        segs.append({"t": f0 / fps, "frames": n, "clip": c, "src": round(src, 3), "fx": fx, "kind": kind,
+                     "tags": sorted(c["tags"]), "role": role})
 
     # ---- intro: open, 3 bursts, bars pause, all before the drop
     themes = [("ocean", "underwater"), ("people",), ("place",)]
     open_end = min(drop * 0.08 + 0.6, 1.6)
     open_end = max(open_end, 0.6)
-    add(0, open_end, ("hero", "place"), fx=("fadein_white", "pushin"), kind="open", middle=True)
+    add(0, open_end, ("hero", "place"), fx=("fadein_white", "pushin"), kind="open", middle=True, role="opener")
     pause_len = min(max(2 * period, 0.8), 1.6)
     pause_start = drop - pause_len
     usable = pause_start - open_end
@@ -204,9 +269,9 @@ def plan(music, pool, fps, length, rng):
         if extra_end and extra_end > t + 0.3:
             add(t, extra_end, want, kind="breath", middle=True)
             t = segs[-1]["t"] + segs[-1]["frames"] / fps
-        add(t, slot_end, ("hero",) + want, fx=("pushin",), kind="hold", middle=True)
+        add(t, slot_end, ("hero",) + want, fx=("pushin",), kind="hold", middle=True, role=f"hero_{want[0]}")
         t = slot_end
-    add(t, drop, ("people", "action", "hero"), fx=("bars",), kind="pause", middle=True)
+    add(t, drop, ("people", "action", "hero"), fx=("bars",), kind="pause", middle=True, role="pause")
 
     # ---- body on the beat grid
     outro_len = min(max(4 * period, 2.0), 3.0)
@@ -240,11 +305,11 @@ def plan(music, pool, fps, length, rng):
             first = False
         elif not spin_done and t0 > drop + (body_end - drop) * 0.6:
             fx, spin_done = ["spin"], True
-        add(t0, t1, want, fx=fx, kind="body")
+        add(t0, t1, want, fx=fx, kind="body", role="drop" if "punch" in fx else None)
         beats_since_burst += (j - i) / 2
         i = j
     t = segs[-1]["t"] + segs[-1]["frames"] / fps
-    add(t, end_t, ("hero", "people"), fx=("fadeout_white",), kind="outro", middle=True)
+    add(t, end_t, ("hero", "people"), fx=("fadeout_white",), kind="outro", middle=True, role="outro")
     return segs, drop, end_t
 
 
@@ -283,7 +348,9 @@ def render(segs, music, args, W, H, drop, end_t):
     listing = []
     for k, s in enumerate(segs):
         out = os.path.join(tmp, f"s{k:04d}.mp4")
-        sh(["ffmpeg", "-v", "error", "-y", "-ss", str(s["src"]), "-i", s["clip"]["path"], "-an",
+        inp = (["-loop", "1", "-framerate", str(args.fps), "-i", s["clip"]["path"]] if s["clip"]["image"]
+               else ["-ss", str(s["src"]), "-i", s["clip"]["path"]])
+        sh(["ffmpeg", "-v", "error", "-y"] + inp + ["-an",
             "-vf", vf_for(s, W, H, args.fps, not args.no_grade), "-frames:v", str(s["frames"]),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(args.fps), out])
         listing.append(f"file '{out}'")
@@ -309,7 +376,8 @@ def render(segs, music, args, W, H, drop, end_t):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--clips", required=True)
+    ap.add_argument("--clips", help="folder of tagged clips (or use --casting)")
+    ap.add_argument("--casting", help="casting.json from curate.py (roles, best moments, photos)")
     ap.add_argument("--music", required=True)
     ap.add_argument("--out", default="pulse_edit.mp4")
     ap.add_argument("--size", default="1080x1920")
@@ -330,11 +398,13 @@ def main():
         sh(["ffmpeg", "-v", "error", "-y", "-ss", str(args.music_offset), "-i", args.music, cut])
         music_path = cut
     music = analyse_music(music_path, args.bpm, args.drop - args.music_offset if args.drop else None)
-    pool = Pool(args.clips, rng)
+    if not (args.clips or args.casting):
+        ap.error("give --casting casting/casting.json (recommended) or --clips DIR")
+    pool = Pool(args.clips, rng, casting=args.casting)
     segs, drop, end_t = plan(music, pool, args.fps, args.length, rng)
     print(f"music: {music['bpm']} BPM, drop at {drop:.2f}s, edit length {end_t:.2f}s, "
           f"{len(segs)} segments from {len(pool.clips)} clips")
-    summary = [{"t": round(s["t"], 3), "frames": s["frames"], "kind": s["kind"], "fx": s["fx"],
+    summary = [{"t": round(s["t"], 3), "frames": s["frames"], "kind": s["kind"], "fx": s["fx"], "role": s["role"],
                 "clip": os.path.basename(s["clip"]["path"]), "src": s["src"]} for s in segs]
     plan_path = os.path.splitext(args.out)[0] + ".plan.json"
     json.dump({"bpm": music["bpm"], "drop": drop, "length": end_t, "segments": summary}, open(plan_path, "w"), indent=1)
