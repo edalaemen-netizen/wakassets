@@ -384,7 +384,7 @@ Free asset and tool sources (Blender, depth, upscaling, SFX, fonts), with licenc
 | Blender (user's PC) | 2.5D parallax from depth-separated photos, 3D fly-throughs, titles, particles, light FX: only where a shot needs it | FREE |
 | DaVinci Resolve (user's PC) | **Preferred main editor**: grade, Fusion VFX, tracking, Fairlight mix | FREE |
 | CapCut (user's PC or phone) | Quick social versions and final assembly from the build sheet | FREE |
-| Depth Anything / MiDaS | Depth maps for parallax | FREE |
+| Depth Anything V2 **Small** (`scripts/depth_map.py`) / MiDaS | Depth maps for parallax (Base/Large are non-commercial: never use) | FREE |
 | Upscayl / Real-ESRGAN, RIFE / Flowframes | Image upscaling, frame interpolation for smooth slow motion | FREE |
 | Free AI video tiers: Kling, Luma, Hailuo, Pika, Runway; ComfyUI with Wan / LTX-Video / SD | Animate or generate when the user's credits or PC allow (check each tier's commercial terms and watermark) | FREE |
 | Photopea / GIMP / Krita, Audacity, Whisper | Cleanup and cutouts, audio cleanup, subtitles | FREE |

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-02 (f): Depth maps
+- `scripts/depth_map.py`: Depth Anything V2 Small (Apache-2.0) writes the `depth/<stem>_depth.png` files the Blender parallax scripts expect; refuses the non-commercial Base/Large weights.
+- Tested on CPU with the 5 test photos (face, turtle, painted plate separate cleanly). Needs the Hugging Face hosts allowed in the sandbox.
+
 ## 2026-12-02 (e): Blender motion references for Higgsfield
 **Audit:**
 - Generated shots were steered by text only, so the camera and subject movement was left to the model's guess.
